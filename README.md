@@ -1,4 +1,10 @@
 # Git-It-GUI
+
+<p align="center">
+  <a href="ScreenShots/ChangesDark.png"><img src="ScreenShots/ChangesDark.png" alt="Git-It-GUI Changes tab in dark mode" width="49%"></a>
+  <a href="ScreenShots/ChangesLight.png"><img src="ScreenShots/ChangesLight.png" alt="Git-It-GUI Changes tab in light mode" width="49%"></a>
+</p>
+
 Git-It-GUI is a desktop Git client built with C#, .NET 10 and Avalonia UI. It runs Git directly so configured filters, including Git LFS, work with the same repository as your command line.
 
 [Download releases](https://github.com/reignstudios/Git-It-GUI/releases)
