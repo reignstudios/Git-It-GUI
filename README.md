@@ -42,61 +42,45 @@ The tests use disposable local repositories. No remote account is required. The 
 
 Settings and logs live in `GitItGUI` under `%ProgramData%` on Windows, `$XDG_CONFIG_HOME` (usually `~/.config`) on Linux and `~/Library/Application Support` on macOS. Set `GITITGUI_DATA_HOME` to override the parent directory.
 
-## Linux and macOS
+## Portable downloads
 
-Publish for the target machine (`linux-x64`, `linux-arm64`, `osx-arm64` for Apple silicon, or `osx-x64` for Intel):
+Download the ZIP for your OS and processor and extract the **entire archive** into its own folder. The .NET 10 runtime and JIT are included. Git and Git LFS are still required.
 
-```sh
-rid=linux-x64
-dotnet publish GitItGUI.UI -c Release -r "$rid" --self-contained true
-cd "GitItGUI.UI/bin/Release/net10.0/$rid/publish"
-chmod +x GitItGUI.UI
-./GitItGUI.UI
-```
+- Windows: `winX-x64.zip` or `winX-arm64.zip`. Run `GitItGUI.UI.exe`.
+- Linux: `linuxX-x64.zip` or `linuxX-arm64.zip`. Run `./GitItGUI.UI` (use `chmod +x GitItGUI.UI` if your extractor dropped permissions).
+- macOS: `macosX-x64.zip` (Intel) or `macosX-arm64.zip` (Apple silicon). Open `Git-It-GUI.app`.
 
-Copy the entire publish directory when cross-building. These are unpackaged builds, not signed macOS app bundles or Linux installers. Git and Git LFS are still required.
+The names follow [SimpleAppHub's catalog conventions](https://github.com/zezba9000/SimpleAppHub/blob/main/SimpleAppHub/Sample/catalog.json). The capital `X` denotes a generic OS version. Each ZIP includes a root `metadata.xml` declaring the executable, with no install hooks.
+
+### Platform notes
 
 - Linux: use a glibc desktop with X11 or XWayland, fontconfig, and `xdg-utils` for opening files and folders. **Open file location** opens the containing folder.
 - macOS: Homebrew Git and Git LFS are detected even when started outside a shell. **Open file location** selects the file in Finder. Intel Macs use Avalonia's built-in raster decoder because the current ImageMagick package ships only for Apple silicon on macOS; uncommon image and PDF previews are limited there.
 
 For native validation, run `dotnet test GitItGUI.slnx -c Release` on the target OS. Then launch the app, open a repository using the folder picker, check file reveal and image preview, edit a file externally, return to the window and compare the change. Test both cancellation and saving in a disposable merge conflict. Cross-publishing alone does not exercise desktop integration.
 
-## Automated builds and releases
+## Build portable ZIPs
 
-[Desktop builds](.github/workflows/desktop.yml) runs on GitHub Actions. Pull requests build all six targets and run tests on Windows, Linux and macOS. Windows ARM64 is cross-published on an x64 host. Linux and macOS use native x64 and ARM64 runners.
-
-Pushes to `dev`, `main` or `master` and manual runs also produce downloadable artifacts for seven days. Pushing a tag like `v2.0.0` sets the application version to `2.0.0` and creates a GitHub Release **only after all builds and tests pass**. The release includes SHA-256 checksums and:
-
-- Windows x64 and ARM64: per-user `.exe` installers and portable `.zip` archives.
-- Linux x64 and ARM64: `.AppImage` files (mark executable after downloading).
-- macOS Apple silicon and Intel: `.dmg` files with an application bundle.
-
-Actions must be enabled, and the release job needs `contents: write` for the repository token. No personal token or signing certificates are required. Windows binaries are unsigned; macOS bundles use ad-hoc signing, not Developer ID signing or notarization. OS trust warnings are possible. Normal builds use `VersionPrefix` from `Directory.Build.props`.
-
-## Local packaging
-
-Publish a self-contained **directory** first, then package on the target OS. The Windows script restores a pinned Inno Setup compiler into `packaging/obj`. It can build either Windows architecture. The Linux script uses authenticated `gh` to download checksum-verified AppImage tools. The macOS script uses `codesign` and `hdiutil`. Outputs go into `artifacts/`.
+Install Python 3.9+ (standard library only) alongside the build prerequisites above. Check out Git LFS files before building. Run either script from the repository root to build all six targets, or pass a single .NET runtime identifier:
 
 ```powershell
-dotnet publish GitItGUI.UI -c Release -r win-x64 --self-contained true -p:Version=2.0.0
-./packaging/windows.ps1 -Rid win-x64 -Version 2.0.0
+.\publish.ps1
+.\publish.ps1 win-arm64
 ```
 
 ```sh
-rid=linux-x64  # or linux-arm64, osx-arm64 or osx-x64, matching the host
-dotnet publish GitItGUI.UI -c Release -r "$rid" --self-contained true -p:Version=2.0.0
-case "$rid" in
-  linux-*) bash packaging/linux.sh "$rid" 2.0.0 ;;
-  osx-*)   bash packaging/macos.sh "$rid" 2.0.0 ;;
-esac
+./publish.sh
+./publish.sh osx-arm64
 ```
 
-### Legacy Windows packaging
+Supported targets: `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64`. Both scripts use [the same packager](packaging/publish.py). It disables Native AOT, ReadyToRun, single-file publishing and trimming, preserves Unix launch permissions even on Windows, and verifies each ZIP before replacing the previous build.
 
-Publish the self-contained Windows x64 executable before building the Advanced Installer project:
+Outputs go to `artifacts/<version>/`, for example `artifacts/2.0.0/`. The version defaults to `VersionPrefix` in `Directory.Build.props`; pass `--version 2.0.1` to override it. To release manually, attach the six ZIPs **without renaming them** to the matching release tag, e.g. `v2.0.0`. The scripts never tag, push or upload.
 
-```sh
-dotnet publish GitItGUI.UI -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
-```
+Windows binaries are unsigned. For distribution, build the macOS ZIPs on macOS or use CI so `codesign` can ad-hoc sign and verify the complete bundle. Cross-builds on other hosts rely on the SDK's apphost signature. Neither method provides Developer ID signing or notarization; OS trust warnings are possible.
 
-The executable is `GitItGUI.UI/bin/Release/net10.0/win-x64/publish/GitItGUI.UI.exe`. It includes .NET but still requires Git and Git LFS.
+## Automated builds and releases
+
+[Desktop builds](.github/workflows/desktop.yml) builds and verifies the same six ZIPs on GitHub Actions, including on pull requests. Windows ARM64 is cross-published on x64. Tests run on Windows x64 and on both Linux and macOS architectures.
+
+Pushes to `dev`, `main` or `master` and manual runs retain downloadable artifacts for seven days. Pushing a tag like `v2.0.0` sets the application version to `2.0.0` and creates a GitHub Release with the six ZIPs and `SHA256SUMS` **only after all jobs succeed**. Actions must be enabled, and the release job needs `contents: write` for the repository token.

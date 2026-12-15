@@ -43,6 +43,9 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
       - name: Select build version
         shell: bash
         run: |
@@ -63,26 +66,14 @@ jobs:
           dotnet build GitItGUI.slnx -c Release -p:Version="$APP_VERSION"
           dotnet test GitItGUI.slnx -c Release --no-build
           dotnet run --project GitItGUI.Smoke -c Release -p:Version="$APP_VERSION"
-      - name: Publish self-contained desktop app
+      - name: Build and verify portable SimpleAppHub ZIP
         shell: bash
-        run: dotnet publish GitItGUI.UI -c Release -r "$RID" --self-contained true -p:Version="$APP_VERSION"
-      - name: Create Windows installer and portable ZIP
-        if: runner.os == 'Windows' && github.event_name != 'pull_request'
-        shell: pwsh
-        run: ./packaging/windows.ps1 -Rid $env:RID -Version $env:APP_VERSION
-      - name: Create Linux AppImage
-        if: runner.os == 'Linux' && github.event_name != 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash packaging/linux.sh "$RID" "$APP_VERSION"
-      - name: Create macOS application and disk image
-        if: runner.os == 'macOS' && github.event_name != 'pull_request'
-        run: bash packaging/macos.sh "$RID" "$APP_VERSION"
+        run: python packaging/publish.py "$RID" --version "$APP_VERSION"
       - uses: actions/upload-artifact@v6
         if: github.event_name != 'pull_request'
         with:
           name: desktop-${{ matrix.rid }}
-          path: artifacts/Git-It-GUI-*
+          path: artifacts/${{ env.APP_VERSION }}/*.zip
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -101,14 +92,13 @@ jobs:
           pattern: desktop-*
           merge-multiple: true
           path: dist
-      - name: Verify all eight files and publish checksums
+      - name: Verify all six portable ZIPs and publish checksums
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          name="Git-It-GUI-${GITHUB_REF_NAME#v}"
-          files=("$name"-win-{x64,arm64}.{exe,zip} "$name"-linux-{x64,arm64}.AppImage "$name"-osx-{x64,arm64}.dmg)
+          files=({winX,linuxX,macosX}-{x64,arm64}.zip)
           sha256sum "${files[@]}" > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Git-It-GUI $GITHUB_REF_NAME" --generate-notes "${files[@]}" SHA256SUMS
