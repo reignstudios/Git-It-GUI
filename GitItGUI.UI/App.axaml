@@ -1,7 +1,92 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="GitItGUI.UI.App" Name="Git-It-GUI">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="Workspace">#EFF3F8</SolidColorBrush>
+          <SolidColorBrush x:Key="TabStrip">#E1E7F0</SolidColorBrush>
+          <SolidColorBrush x:Key="Surface">#FFFFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="SectionHeader">#F7F9FC</SolidColorBrush>
+          <SolidColorBrush x:Key="Divider">#CFD7E2</SolidColorBrush>
+          <SolidColorBrush x:Key="SecondaryText">#506077</SolidColorBrush>
+          <SolidColorBrush x:Key="ActiveInk">#165CC5</SolidColorBrush>
+          <SolidColorBrush x:Key="ActiveFill">#E4EFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="SuccessInk">#13764E</SolidColorBrush>
+          <SolidColorBrush x:Key="PendingInk">#AB5508</SolidColorBrush>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="Workspace">#15191F</SolidColorBrush>
+          <SolidColorBrush x:Key="TabStrip">#10141A</SolidColorBrush>
+          <SolidColorBrush x:Key="Surface">#20252D</SolidColorBrush>
+          <SolidColorBrush x:Key="SectionHeader">#292F39</SolidColorBrush>
+          <SolidColorBrush x:Key="Divider">#3E4858</SolidColorBrush>
+          <SolidColorBrush x:Key="SecondaryText">#B0BDCF</SolidColorBrush>
+          <SolidColorBrush x:Key="ActiveInk">#85BAFF</SolidColorBrush>
+          <SolidColorBrush x:Key="ActiveFill">#253F62</SolidColorBrush>
+          <SolidColorBrush x:Key="SuccessInk">#69DBA6</SolidColorBrush>
+          <SolidColorBrush x:Key="PendingInk">#FFBC72</SolidColorBrush>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+      <StreamGeometry x:Key="RefreshIcon">M14,7 A6,6 0 1 0 13.5,11 M14,2 V7 H9</StreamGeometry>
+      <StreamGeometry x:Key="BranchIcon">M4,2 V10 M4,10 A2,2 0 1 0 4,14 A2,2 0 1 0 4,10 M4,10 C4,6 12,10 12,6 M12,6 A2,2 0 1 0 12,2 A2,2 0 1 0 12,6</StreamGeometry>
+      <StreamGeometry x:Key="SettingsIcon">M1,4 H4 M8,4 H15 M4,4 A2,2 0 1 0 8,4 A2,2 0 1 0 4,4 M1,12 H8 M12,12 H15 M8,12 A2,2 0 1 0 12,12 A2,2 0 1 0 8,12</StreamGeometry>
+      <StreamGeometry x:Key="MenuIcon">M3,8 H3.1 M8,8 H8.1 M13,8 H13.1</StreamGeometry>
+    </ResourceDictionary>
+  </Application.Resources>
   <Application.Styles>
     <FluentTheme />
+    <Style Selector="Window">
+      <Setter Property="Background" Value="{DynamicResource Workspace}"/>
+    </Style>
+    <Style Selector="Border.panel">
+      <Setter Property="Background" Value="{DynamicResource Surface}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Divider}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="8"/>
+      <Setter Property="ClipToBounds" Value="True"/>
+    </Style>
+    <Style Selector="Border.heading">
+      <Setter Property="Background" Value="{DynamicResource SectionHeader}"/>
+      <Setter Property="CornerRadius" Value="7,7,0,0"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Divider}"/>
+      <Setter Property="BorderThickness" Value="0,0,0,1"/>
+      <Setter Property="Padding" Value="12,5"/>
+      <Setter Property="MinHeight" Value="38"/>
+    </Style>
+    <Style Selector="Path.icon">
+      <Setter Property="Width" Value="16"/>
+      <Setter Property="Height" Value="16"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Stroke" Value="{DynamicResource SecondaryText}"/>
+      <Setter Property="StrokeThickness" Value="1.5"/>
+      <Setter Property="StrokeLineCap" Value="Round"/>
+      <Setter Property="StrokeJoin" Value="Round"/>
+      <Setter Property="IsHitTestVisible" Value="False"/>
+    </Style>
+    <Style Selector="Button:not(.accent), DropDownButton">
+      <Setter Property="Background" Value="{DynamicResource Surface}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Divider}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+    </Style>
+    <Style Selector="Button, DropDownButton">
+      <Setter Property="CornerRadius" Value="5"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="Button.flat">
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Background" Value="Transparent"/>
+    </Style>
+    <Style Selector="Border.panel ListBox">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+    </Style>
+    <Style Selector="GridSplitter">
+      <Setter Property="Background" Value="Transparent"/>
+    </Style>
+    <Style Selector="GridSplitter:pointerover">
+      <Setter Property="Background" Value="{DynamicResource Divider}"/>
+    </Style>
   </Application.Styles>
 </Application>

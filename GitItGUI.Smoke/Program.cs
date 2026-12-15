@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using GitCommander.Tests;
 using GitItGUI.UI;
 using GitItGUI.UI.Overlays;
@@ -63,6 +64,8 @@ if (other == original || bar.Children.Count != 2) throw new Exception("Expected 
 other.FindControl<ChangesTab>("changesTab").FindControl<TextBox>("commitMessageTextBox").Text = "second draft";
 if (Open(first) != original || draft.Text != "first draft" || bar.Children.Count != 2)
 	throw new Exception("Switching repositories lost the original session");
+if (!bar.Children[0].Classes.Contains("active") || bar.Children[1].Classes.Contains("active"))
+	throw new Exception("The active tab does not match the visible repository");
 
 var tabs = original.FindControl<TabControl>("tabControl");
 tabs.SelectedIndex = 2;
@@ -125,10 +128,11 @@ Wait(() => connected.IsCompleted && manager.repository.CurrentOperation != null)
 using var connection = connected.GetAwaiter().GetResult();
 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 using var unblock = deadline.Token.Register(connection.Dispose);
-Click((Button)((StackPanel)bar.Children[0]).Children[1]);
+Click(bar.Children[0].GetVisualDescendants().OfType<Button>().Single(button => button.Classes.Contains("closeTab")));
 if (deadline.IsCancellationRequested || !pending.IsCompletedSuccessfully || pending.Result || canceled != "fetch")
 	throw new Exception("Closing the tab did not stop the transfer");
 Wait(() => window.ActiveRepository == other && bar.Children.Count == 1 && other.IsEffectivelyEnabled);
+if (!bar.Children[0].Classes.Contains("active")) throw new Exception("Adjacent tab did not become active");
 if (original.repoManager.repository != null) throw new Exception("Closed repository was not disposed");
 window.Close();
 if (other.repoManager.repository != null) throw new Exception("The final repository did not close");

@@ -139,7 +139,7 @@ public partial class MainWindow : Window
 		foreach (var tab in repositories)
 		{
 			bool selected = tab.Screen == screen;
-			tab.Select.Classes.Set("accent", selected);
+			tab.Header.Classes.Set("active", selected);
 			if (selected) Dispatcher.UIThread.Post(() => tab.Header.BringIntoView(), DispatcherPriority.Loaded);
 		}
 		if (screen == startScreen) startScreen.Refresh();

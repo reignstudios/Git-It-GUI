@@ -303,6 +303,8 @@ namespace GitItGUI.UI.Screens.RepoTabs
 
 			other.SelectedItems.Clear();
 			ClearPreview();
+			previewName.Text = file.filename;
+			compareButton.IsEnabled = true;
 			int version = previewVersion;
 			bool staged = list == stagedChangesListBox;
 			Repo.dispatcher.InvokeAsync(() =>
@@ -329,6 +331,8 @@ namespace GitItGUI.UI.Screens.RepoTabs
 		private void ClearPreview()
 		{
 			++previewVersion;
+			previewName.Text = string.Empty;
+			compareButton.IsEnabled = false;
 			previewTextBox.ClearSelection();
 			previewTextBox.Inlines.Clear();
 			previewScroll.Offset = default;

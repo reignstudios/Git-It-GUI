@@ -3,11 +3,11 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
-using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Media;
+using Avalonia.Layout;
 using Avalonia.Threading;
 using GitItGUI.Core;
 using GitItGUI.UI.Screens;
@@ -17,7 +17,7 @@ namespace GitItGUI.UI;
 
 public partial class MainWindow
 {
-	private sealed record RepositoryTab(string Path, RepoScreen Screen, StackPanel Header, Button Select);
+	private sealed record RepositoryTab(string Path, RepoScreen Screen, Border Header);
 	private readonly List<RepositoryTab> repositories = [];
 	private RepoScreen opening;
 	public RepoScreen ActiveRepository { get; private set; }
@@ -103,15 +103,22 @@ public partial class MainWindow
 		string name = Path.GetFileName(path);
 		var select = new Button
 		{
-			Content = new TextBlock { Text = name.Length == 0 ? path : name, MaxWidth = 180, TextTrimming = TextTrimming.CharacterEllipsis }
+			Classes = { "flat", "select" },
+			Content = name.Length == 0 ? path : name,
+			ContentTemplate = (IDataTemplate)Resources["RepositoryName"]
 		};
-		var close = new Button { Content = "×", FontSize = 16, Padding = new Thickness(8, 2) };
-		var header = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Children = { select, close } };
+		var close = new Button { Classes = { "flat", "closeTab" }, Content = "×" };
+		Avalonia.Automation.AutomationProperties.SetName(close, $"Close {select.Content}");
+		var header = new Border
+		{
+			Classes = { "repository" },
+			Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { select, close } }
+		};
 		ToolTip.SetTip(select, path);
 		ToolTip.SetTip(close, $"Close {path} (Ctrl+W)");
 		select.Click += (_, _) => Navigate(screen);
 		close.Click += (_, _) => CloseRepository(screen);
-		repositories.Add(new(path, screen, header, select));
+		repositories.Add(new(path, screen, header));
 		pages.Children.Add(screen);
 		repositoryTabs.Children.Add(header);
 		repositoryBar.IsVisible = true;

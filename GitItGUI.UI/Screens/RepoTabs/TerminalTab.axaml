@@ -1,16 +1,15 @@
 ﻿<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="GitItGUI.UI.Screens.RepoTabs.TerminalTab">
-	<Grid Margin="12" RowDefinitions="*,Auto" RowSpacing="8">
-		<Border BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="1"
-		        Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}" CornerRadius="6" Padding="8">
+	<Grid RowDefinitions="*,Auto" RowSpacing="10">
+		<Border Classes="panel" Padding="12">
 			<ScrollViewer x:Name="terminalScrollViewer" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
 				<SelectableTextBlock x:Name="terminalTextBox" FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"/>
 			</ScrollViewer>
 		</Border>
 		<Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
 			<TextBox x:Name="cmdTextBox" PlaceholderText="Enter a Git command, e.g. git status" KeyDown="CmdTextBox_KeyDown"/>
-			<Button x:Name="runCmdButton" Grid.Column="1" Classes="accent" Content="Run Cmd" Click="runCmdButton_Click"/>
+			<Button x:Name="runCmdButton" Grid.Column="1" Classes="accent" Content="Run command" Click="runCmdButton_Click"/>
 		</Grid>
 	</Grid>
 </UserControl>

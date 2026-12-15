@@ -105,11 +105,16 @@ namespace GitItGUI.UI.Screens
 
 		private void CheckSync()
 		{
-			string upToDateMsg = "ERROR";
-			if (repoManager.ChangesExist()) upToDateMsg = "Out of sync";
-			else upToDateMsg = repoManager.isInSync != null ? (repoManager.isInSync.Value ? "Up to date" : "Out of sync") : "Check sync error";
-			string branchName = repoManager.activeBranch != null ? repoManager.activeBranch.fullname : "N/A";
-			repoTitleTextBlock.Text = $"{Path.GetFileName(repoManager.repository.repoPath)}   /   {branchName}   ·   {upToDateMsg}";
+			repoTitleTextBlock.Text = Path.GetFileName(repoManager.repository.repoPath);
+			branchName.Text = repoManager.activeBranch?.fullname ?? "No branch";
+			bool changed = repoManager.ChangesExist();
+			syncStatus.Text = changed ? "Local changes" : repoManager.isInSync switch
+			{
+				true => "Up to date",
+				false => "Out of sync",
+				null => "Sync status unavailable"
+			};
+			statusDot.Classes.Set("synced", !changed && repoManager.isInSync == true);
 		}
 
 		private void repoManager_RefreshedCallback(bool isQuickRefresh)

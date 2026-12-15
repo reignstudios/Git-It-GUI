@@ -2,27 +2,97 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:tabs="using:GitItGUI.UI.Screens.RepoTabs"
              x:Class="GitItGUI.UI.Screens.RepoScreen">
-  <Grid RowDefinitions="Auto,*" Margin="16,12,16,16">
-    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
-      <Button x:Name="stopButton" Content="Cancel" IsVisible="False" Click="CancelClick"/>
-      <TextBlock x:Name="repoTitleTextBlock" Grid.Column="1" FontWeight="SemiBold" FontSize="16"
-                 TextTrimming="CharacterEllipsis" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-      <Button Grid.Column="2" Content="Refresh" Click="refreshButton_Click"/>
-    </Grid>
-    <TabControl x:Name="tabControl" Grid.Row="1" SelectionChanged="tabControl_SelectionChanged">
+  <UserControl.Styles>
+    <Style Selector="TabControl /template/ ContentPresenter#PART_SelectedContentHost">
+      <Setter Property="Background" Value="{DynamicResource Workspace}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Divider}"/>
+      <Setter Property="BorderThickness" Value="0,1,0,0"/>
+      <Setter Property="Padding" Value="14,12,14,14"/>
+    </Style>
+    <Style Selector="TabItem">
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="MinHeight" Value="38"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="{DynamicResource SecondaryText}"/>
+      <Setter Property="Margin" Value="0,0,4,0"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="tabFace" Padding="16,9,16,7" Background="Transparent"
+                  BorderThickness="0,0,0,3" CornerRadius="6,6,0,0">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Path Classes="icon" Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
+                    Stroke="{TemplateBinding Foreground}"/>
+              <ContentPresenter Content="{TemplateBinding Header}" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="TabItem:pointerover /template/ Border#tabFace">
+      <Setter Property="Background" Value="{DynamicResource Workspace}"/>
+    </Style>
+    <Style Selector="TabItem:selected">
+      <Setter Property="Foreground" Value="{DynamicResource ActiveInk}"/>
+    </Style>
+    <Style Selector="TabItem:selected /template/ Path.icon">
+      <Setter Property="Stroke" Value="{DynamicResource ActiveInk}"/>
+    </Style>
+    <Style Selector="TabItem:selected /template/ Border#tabFace">
+      <Setter Property="Background" Value="{DynamicResource ActiveFill}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ActiveInk}"/>
+    </Style>
+    <Style Selector="Ellipse#statusDot">
+      <Setter Property="Fill" Value="{DynamicResource PendingInk}"/>
+    </Style>
+    <Style Selector="Ellipse#statusDot.synced">
+      <Setter Property="Fill" Value="{DynamicResource SuccessInk}"/>
+    </Style>
+  </UserControl.Styles>
+  <Grid RowDefinitions="Auto,*">
+    <Border Background="{DynamicResource Surface}" Padding="20,10,16,9">
+      <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="10">
+        <TextBlock x:Name="repoTitleTextBlock" FontWeight="SemiBold" FontSize="18" MaxWidth="300"
+                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+        <Border Grid.Column="1" Width="1" Height="18" Margin="4,0" Background="{DynamicResource Divider}"/>
+        <Path Grid.Column="2" Classes="icon" Data="{StaticResource BranchIcon}"/>
+        <TextBlock x:Name="branchName" Grid.Column="3" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                   VerticalAlignment="Center" ToolTip.Tip="{Binding #branchName.Text}"/>
+        <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+          <Ellipse x:Name="statusDot" Width="8" Height="8"/>
+          <TextBlock x:Name="syncStatus" Foreground="{DynamicResource SecondaryText}"/>
+        </StackPanel>
+        <Button Grid.Column="5" x:Name="stopButton" Content="Cancel" IsVisible="False" Click="CancelClick"/>
+        <Button Grid.Column="6" Click="refreshButton_Click">
+          <StackPanel Orientation="Horizontal" Spacing="7">
+            <Path Classes="icon" Data="{StaticResource RefreshIcon}"/>
+            <TextBlock Text="Refresh"/>
+          </StackPanel>
+        </Button>
+      </Grid>
+    </Border>
+    <TabControl x:Name="tabControl" Grid.Row="1" Padding="0" Background="{DynamicResource Surface}"
+                SelectionChanged="tabControl_SelectionChanged">
+      <TabControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <StackPanel Orientation="Horizontal" Margin="14,0,0,0"/>
+        </ItemsPanelTemplate>
+      </TabControl.ItemsPanel>
       <TabItem Header="Changes">
+        <TabItem.Tag><StreamGeometry>M3,1 H10 L14,5 V15 H3 Z M10,1 V5 H14 M6,8 H11 M6,11 H10</StreamGeometry></TabItem.Tag>
         <tabs:ChangesTab x:Name="changesTab"/>
       </TabItem>
-      <TabItem Header="Branches">
+      <TabItem Header="Branches" Tag="{StaticResource BranchIcon}">
         <tabs:BranchesTab x:Name="branchesTab"/>
       </TabItem>
       <TabItem Header="History" x:Name="historyTabItem">
+        <TabItem.Tag><StreamGeometry>M2,7 A6.2,6.2 0 1 1 2.8,11 M1,3 V7 H5 M8,4 V8 L11,10</StreamGeometry></TabItem.Tag>
         <tabs:HistoryTab x:Name="historyTab"/>
       </TabItem>
       <TabItem Header="Terminal" x:Name="terminalTabItem">
+        <TabItem.Tag><StreamGeometry>M1,2 H15 V14 H1 Z M4,5 L7,8 L4,11 M9,11 H12</StreamGeometry></TabItem.Tag>
         <tabs:TerminalTab x:Name="terminalTab"/>
       </TabItem>
-      <TabItem Header="Settings">
+      <TabItem Header="Settings" Tag="{StaticResource SettingsIcon}">
         <tabs:SettingsTab x:Name="settingsTab"/>
       </TabItem>
     </TabControl>

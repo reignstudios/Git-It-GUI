@@ -1,7 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="GitItGUI.UI.Screens.StartScreen">
-	<Grid Margin="20" MaxWidth="920" RowDefinitions="Auto,Auto,Auto,*" RowSpacing="16">
+	<Grid Margin="24" MaxWidth="920" RowDefinitions="Auto,Auto,*" RowSpacing="20">
 		<Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12">
 			<Image Width="48" Height="48" Source="avares://GitItGUI.UI/Images/AppIcon.png"/>
 			<TextBlock Grid.Column="1" Text="Git-It-GUI" FontSize="28" FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -17,7 +17,7 @@
 			</Button>
 			<Button x:Name="settingsButton" Grid.Column="3" VerticalAlignment="Center" Click="settingsButton_Click">
 				<StackPanel Orientation="Horizontal" Spacing="8">
-					<Image Width="20" Height="20" Source="avares://GitItGUI.UI/Images/Settings.png"/>
+					<Path Classes="icon" Data="{StaticResource SettingsIcon}"/>
 					<TextBlock Text="Settings" VerticalAlignment="Center"/>
 				</StackPanel>
 			</Button>
@@ -26,38 +26,44 @@
 			<Grid.Styles>
 				<Style Selector="Button">
 					<Setter Property="HorizontalAlignment" Value="Stretch"/>
-					<Setter Property="HorizontalContentAlignment" Value="Center"/>
-					<Setter Property="Padding" Value="12"/>
+					<Setter Property="Padding" Value="12,16"/>
+					<Setter Property="CornerRadius" Value="8"/>
+					<Setter Property="FontWeight" Value="SemiBold"/>
+				</Style>
+				<Style Selector="Path.icon">
+					<Setter Property="Width" Value="22"/>
+					<Setter Property="Height" Value="22"/>
+					<Setter Property="Stroke" Value="{DynamicResource ActiveInk}"/>
 				</Style>
 			</Grid.Styles>
 			<Button x:Name="openButton" Click="openButton_Click" ToolTip.Tip="Open a local repository">
 				<StackPanel Orientation="Horizontal" Spacing="10">
-					<Image Width="24" Height="24" Source="avares://GitItGUI.UI/Images/Open.png"/>
+					<Path Classes="icon" Data="M2,18 V4 H9 L12,7 H19 V10 M2,18 L5,10 H21 L18,18 Z"/>
 					<TextBlock Text="Open repository" VerticalAlignment="Center"/>
 				</StackPanel>
 			</Button>
 			<Button x:Name="cloneButton" Grid.Column="1" Click="cloneButton_Click" ToolTip.Tip="Clone an existing repository">
 				<StackPanel Orientation="Horizontal" Spacing="10">
-					<Image Width="24" Height="24" Source="avares://GitItGUI.UI/Images/Clone.png"/>
+					<Path Classes="icon" Data="M11,2 V14 M6,9 L11,14 L16,9 M3,13 V19 H19 V13"/>
 					<TextBlock Text="Clone repository" VerticalAlignment="Center"/>
 				</StackPanel>
 			</Button>
 			<Button x:Name="createButton" Grid.Column="2" Click="createButton_Click" ToolTip.Tip="Create a new local repository">
 				<StackPanel Orientation="Horizontal" Spacing="10">
-					<Image Width="24" Height="24" Source="avares://GitItGUI.UI/Images/Create.png"/>
+					<Path Classes="icon" Data="M2,4 H9 L12,7 H20 V19 H2 Z M11,10 V16 M8,13 H14"/>
 					<TextBlock Text="Create repository" VerticalAlignment="Center"/>
 				</StackPanel>
 			</Button>
 		</Grid>
-		<TextBlock Grid.Row="2" Margin="0,4,0,0" Text="Recent repositories" FontSize="18" FontWeight="SemiBold"/>
-		<Border Grid.Row="3" CornerRadius="8" BorderThickness="1" Padding="4"
-		        Background="{DynamicResource SystemControlBackgroundAltMediumBrush}"
-		        BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
-			<Grid>
-				<ListBox x:Name="historyListBox" Background="Transparent" BorderThickness="0"
+		<Border Grid.Row="2" Classes="panel">
+			<Grid RowDefinitions="Auto,*">
+				<Border Classes="heading" Padding="16,11">
+					<TextBlock Text="Recent repositories" FontSize="16" FontWeight="SemiBold"/>
+				</Border>
+				<ListBox x:Name="historyListBox" Grid.Row="1" Margin="5"
 				         ScrollViewer.HorizontalScrollBarVisibility="Disabled" KeyDown="historyListBox_KeyDown"/>
-				<TextBlock x:Name="emptyHistoryText" Text="Open, clone or create a repository to see it here."
-				           VerticalAlignment="Center" HorizontalAlignment="Center" Opacity="0.7"/>
+				<TextBlock x:Name="emptyHistoryText" Grid.Row="1" Text="Open, clone or create a repository to see it here."
+				           VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{DynamicResource SecondaryText}"/>
 			</Grid>
 		</Border>
 	</Grid>

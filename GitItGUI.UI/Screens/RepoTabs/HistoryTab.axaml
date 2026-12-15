@@ -4,14 +4,7 @@
              xmlns:git="using:GitCommander"
              x:Class="GitItGUI.UI.Screens.RepoTabs.HistoryTab">
 	<UserControl.Styles>
-		<Style Selector="Border.panel">
-			<Setter Property="BorderBrush" Value="{DynamicResource SystemControlForegroundBaseLowBrush}"/>
-			<Setter Property="BorderThickness" Value="1"/>
-			<Setter Property="CornerRadius" Value="5"/>
-			<Setter Property="ClipToBounds" Value="True"/>
-		</Style>
 		<Style Selector="Border.heading">
-			<Setter Property="Background" Value="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"/>
 			<Setter Property="Padding" Value="10,6"/>
 			<Setter Property="MinHeight" Value="32"/>
 		</Style>
@@ -56,7 +49,7 @@
 			<Setter Property="Background" Value="{DynamicResource SystemControlForegroundBaseLowBrush}"/>
 		</Style>
 		<Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
-			<Setter Property="Background" Value="#394A96E6"/>
+			<Setter Property="Background" Value="{DynamicResource ActiveFill}"/>
 		</Style>
 		<Style Selector="Border.added">
 			<Setter Property="Background" Value="#3034AE69"/>
@@ -69,7 +62,7 @@
 		</Style>
 	</UserControl.Styles>
 
-	<Grid Margin="6" RowDefinitions="Auto,*" RowSpacing="8">
+	<Grid RowDefinitions="Auto,*" RowSpacing="10">
 		<Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="8">
 			<ComboBox x:Name="scope" SelectedIndex="0" SelectionChanged="ScopeChanged"
 			          AutomationProperties.Name="History scope">
@@ -89,7 +82,7 @@
 		<Grid Grid.Row="1">
 			<Grid.RowDefinitions>
 				<RowDefinition Height="*" MinHeight="100"/>
-				<RowDefinition Height="6"/>
+				<RowDefinition Height="10"/>
 				<RowDefinition Height="*" MinHeight="195"/>
 			</Grid.RowDefinitions>
 			<Border Classes="panel">
@@ -133,13 +126,13 @@
 			<Grid Grid.Row="2">
 				<Grid.ColumnDefinitions>
 					<ColumnDefinition Width="2*" MinWidth="255"/>
-					<ColumnDefinition Width="6"/>
+					<ColumnDefinition Width="10"/>
 					<ColumnDefinition Width="3*" MinWidth="260"/>
 				</Grid.ColumnDefinitions>
 				<Grid>
 					<Grid.RowDefinitions>
 						<RowDefinition Height="*" MinHeight="55"/>
-						<RowDefinition Height="6"/>
+						<RowDefinition Height="10"/>
 						<RowDefinition Height="*" MinHeight="72"/>
 					</Grid.RowDefinitions>
 					<Border Classes="panel">

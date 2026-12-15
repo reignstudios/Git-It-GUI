@@ -90,18 +90,15 @@
                     ToolTip.Tip="Next change (F7)" Click="NextClick"/>
             <Button Grid.Column="4" Content="Close" IsCancel="True" Click="CloseClick"/>
         </Grid>
-        <Border Grid.Row="1" BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
-                BorderThickness="1" CornerRadius="5" ClipToBounds="True"
-                Background="{DynamicResource SystemControlBackgroundAltHighBrush}">
+        <Border Grid.Row="1" Classes="panel">
             <Grid RowDefinitions="Auto,*">
-                <Border Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
-                        BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="0,0,0,1">
+                <Border Classes="heading" Padding="0">
                     <Grid ColumnDefinitions="*,1,*">
                         <Grid Margin="12,9" ColumnDefinitions="*,Auto" ColumnSpacing="8">
                             <TextBlock x:Name="leftLabel" Classes="heading"/>
                             <TextBlock x:Name="removedLabel" Grid.Column="1" Classes="heading removed"/>
                         </Grid>
-                        <Border Grid.Column="1" Background="{DynamicResource SystemControlForegroundBaseLowBrush}"/>
+                        <Border Grid.Column="1" Background="{DynamicResource Divider}"/>
                         <Grid Grid.Column="2" Margin="12,9" ColumnDefinitions="*,Auto" ColumnSpacing="8">
                             <TextBlock x:Name="rightLabel" Classes="heading"/>
                             <TextBlock x:Name="addedLabel" Grid.Column="1" Classes="heading added"/>
@@ -117,7 +114,7 @@
                             <Grid ColumnDefinitions="*,1,*">
                                 <ContentControl Content="{Binding Left}" ContentTemplate="{StaticResource Cell}"
                                                 HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
-                                <Border Grid.Column="1" Background="{DynamicResource SystemControlForegroundBaseLowBrush}"/>
+                                <Border Grid.Column="1" Background="{DynamicResource Divider}"/>
                                 <ContentControl Grid.Column="2" Content="{Binding Right}" ContentTemplate="{StaticResource Cell}"
                                                 HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
                             </Grid>

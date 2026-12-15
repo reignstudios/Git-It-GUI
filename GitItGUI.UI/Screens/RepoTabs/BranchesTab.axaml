@@ -1,20 +1,12 @@
 ﻿<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="GitItGUI.UI.Screens.RepoTabs.BranchesTab">
-	<UserControl.Styles>
-		<Style Selector="Border.panel">
-			<Setter Property="BorderBrush" Value="{DynamicResource SystemControlForegroundBaseLowBrush}"/>
-			<Setter Property="Background" Value="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"/>
-			<Setter Property="BorderThickness" Value="1"/>
-			<Setter Property="CornerRadius" Value="6"/>
-			<Setter Property="Padding" Value="12"/>
-		</Style>
-	</UserControl.Styles>
-	<Grid ColumnDefinitions="*,*" ColumnSpacing="12" Margin="12">
+	<Grid ColumnDefinitions="*,*" ColumnSpacing="10">
 		<Border Classes="panel">
-			<Grid RowDefinitions="Auto,*" RowSpacing="12">
+			<Grid RowDefinitions="Auto,*">
+			  <Border Classes="heading">
 				<Grid ColumnDefinitions="*,Auto">
-					<TextBlock Text="Current Branch" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center"/>
+					<TextBlock Text="Current branch" FontWeight="SemiBold" VerticalAlignment="Center"/>
 					<DropDownButton Grid.Column="1" Content="Actions">
 						<DropDownButton.Flyout>
 							<MenuFlyout>
@@ -31,11 +23,12 @@
 						</DropDownButton.Flyout>
 					</DropDownButton>
 				</Grid>
-				<ScrollViewer Grid.Row="1">
+			  </Border>
+				<ScrollViewer Grid.Row="1" Margin="14">
 					<StackPanel Spacing="8">
 						<TextBlock Text="Name"/>
 						<TextBox x:Name="branchNameTextBox" IsReadOnly="True"/>
-						<TextBlock Text="Tracked Remote Branch"/>
+						<TextBlock Text="Tracked remote branch"/>
 						<TextBox x:Name="trackedRemoteBranchTextBox" IsReadOnly="True"/>
 						<TextBlock Text="Remote URL"/>
 						<TextBox x:Name="remoteURLTextBox" IsReadOnly="True"/>
@@ -44,13 +37,15 @@
 			</Grid>
 		</Border>
 		<Border Grid.Column="1" Classes="panel">
-			<Grid RowDefinitions="Auto,*" RowSpacing="12">
+			<Grid RowDefinitions="Auto,*">
+			  <Border Classes="heading">
 				<Grid ColumnDefinitions="*,Auto">
-					<TextBlock Text="Other Branches" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center"/>
+					<TextBlock Text="Other branches" FontWeight="SemiBold" VerticalAlignment="Center"/>
 					<Button Grid.Column="1" x:Name="cleanupMenuItem" Content="Cleanup"
 					        ToolTip.Tip="Remove stale remote branches" Click="cleanupMenuItem_Click"/>
 				</Grid>
-				<ListBox Grid.Row="1" x:Name="nonActiveBranchesListBox" SelectionMode="Single"
+			  </Border>
+				<ListBox Grid.Row="1" x:Name="nonActiveBranchesListBox" SelectionMode="Single" Margin="4"
 				         ScrollViewer.HorizontalScrollBarVisibility="Auto"/>
 			</Grid>
 		</Border>

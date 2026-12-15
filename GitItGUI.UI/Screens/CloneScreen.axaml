@@ -4,9 +4,7 @@
 	<ScrollViewer>
 		<StackPanel Margin="20" MaxWidth="560" Spacing="16">
 			<TextBlock Text="Clone repository" FontSize="24" FontWeight="SemiBold"/>
-			<Border Padding="16" CornerRadius="8" BorderThickness="1"
-			        Background="{DynamicResource SystemControlBackgroundAltMediumBrush}"
-			        BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+			<Border Classes="panel" Padding="16">
 				<StackPanel Spacing="16">
 					<StackPanel Spacing="6">
 						<TextBlock Text="Repository URL" FontWeight="SemiBold"/>

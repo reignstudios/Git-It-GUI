@@ -24,15 +24,27 @@
         </ResourceDictionary>
     </UserControl.Resources>
     <UserControl.Styles>
-        <Style Selector="Border.panel">
-            <Setter Property="BorderBrush" Value="{DynamicResource SystemControlForegroundBaseLowBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="5"/>
-            <Setter Property="Padding" Value="8"/>
-        </Style>
         <Style Selector="TextBlock.heading">
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <Style Selector="Border.count">
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Background" Value="{DynamicResource TabStrip}"/>
+            <Setter Property="Padding" Value="6,1"/>
+            <Setter Property="MinWidth" Value="22"/>
+        </Style>
+        <Style Selector="Border.count TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="TextAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="TextBlock.empty">
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryText}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="IsHitTestVisible" Value="False"/>
         </Style>
         <Style Selector="Button.tool">
             <Setter Property="Width" Value="28"/>
@@ -43,7 +55,9 @@
         </Style>
         <Style Selector="Button.action">
             <Setter Property="Padding" Value="10,4"/>
-            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource ActiveFill}"/>
         </Style>
         <Style Selector="ListBoxItem">
             <Setter Property="Padding" Value="4,2"/>
@@ -58,27 +72,36 @@
         </Style>
     </UserControl.Styles>
 
-    <Grid x:Name="changesGrid" Margin="6">
+    <Grid x:Name="changesGrid">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" MinWidth="230"/>
-            <ColumnDefinition Width="6"/>
-            <ColumnDefinition Width="*" MinWidth="390"/>
+            <ColumnDefinition Width="2*" MinWidth="250"/>
+            <ColumnDefinition Width="10"/>
+            <ColumnDefinition Width="3*" MinWidth="420"/>
         </Grid.ColumnDefinitions>
         <Grid x:Name="stagingGrid">
             <Grid.RowDefinitions>
                 <RowDefinition Height="*" MinHeight="92"/>
-                <RowDefinition Height="6"/>
+                <RowDefinition Height="10"/>
                 <RowDefinition Height="*" MinHeight="92"/>
             </Grid.RowDefinitions>
             <Border Classes="panel">
-                <Grid RowDefinitions="Auto,*" RowSpacing="6">
+                <Grid RowDefinitions="Auto,*">
+                  <Border Classes="heading">
                     <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
-                        <TextBlock Classes="heading" Text="Unstaged Changes"/>
-                        <Button x:Name="quickRefreshButton" Grid.Column="1" Classes="tool"
-                                ToolTip.Tip="Quick refresh changes" Click="quickRefreshButton_Click"
-                                Content="↻" FontSize="18"/>
-                        <Button Grid.Column="2" Classes="tool" Content="▼" FontSize="11"
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Classes="heading" Text="Unstaged changes"/>
+                            <Border Classes="count">
+                                <TextBlock Text="{Binding #unstagedChangesListBox.ItemCount}"/>
+                            </Border>
+                        </StackPanel>
+                        <Button x:Name="quickRefreshButton" Grid.Column="1" Classes="tool flat"
+                                ToolTip.Tip="Quick refresh changes" AutomationProperties.Name="Quick refresh changes"
+                                Click="quickRefreshButton_Click">
+                            <Path Classes="icon" Data="{StaticResource RefreshIcon}"/>
+                        </Button>
+                        <Button Grid.Column="2" Classes="tool flat" AutomationProperties.Name="Unstaged actions"
                                 ToolTip.Tip="Unstaged actions" Click="ToolButton_Click">
+                            <Path Classes="icon" Data="{StaticResource MenuIcon}" StrokeThickness="2.5"/>
                             <Button.ContextMenu>
                                 <ContextMenu Placement="Bottom">
                                     <MenuItem Header="Stage All" Click="stageAllMenuItem_Click"/>
@@ -94,17 +117,27 @@
                             </Button.ContextMenu>
                         </Button>
                     </Grid>
-                    <ListBox x:Name="unstagedChangesListBox" Grid.Row="1" SelectionMode="Multiple"
+                  </Border>
+                    <ListBox x:Name="unstagedChangesListBox" Grid.Row="1" SelectionMode="Multiple" Margin="4"
                              ScrollViewer.HorizontalScrollBarVisibility="Auto" SelectionChanged="ChangesSelectionChanged"/>
+                    <TextBlock Grid.Row="1" Classes="empty" Text="No unstaged changes"
+                               IsVisible="{Binding !#unstagedChangesListBox.ItemCount}"/>
                 </Grid>
             </Border>
             <GridSplitter Grid.Row="1" ResizeDirection="Rows" HorizontalAlignment="Stretch"/>
             <Border Grid.Row="2" Classes="panel">
-                <Grid RowDefinitions="Auto,*" RowSpacing="6">
+                <Grid RowDefinitions="Auto,*">
+                  <Border Classes="heading">
                     <Grid ColumnDefinitions="*,Auto">
-                        <TextBlock Classes="heading" Text="Staged Changes"/>
-                        <Button Grid.Column="1" Classes="tool" Content="▼" FontSize="11"
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Classes="heading" Text="Staged changes"/>
+                            <Border Classes="count">
+                                <TextBlock Text="{Binding #stagedChangesListBox.ItemCount}"/>
+                            </Border>
+                        </StackPanel>
+                        <Button Grid.Column="1" Classes="tool flat" AutomationProperties.Name="Staged actions"
                                 ToolTip.Tip="Staged actions" Click="ToolButton_Click">
+                            <Path Classes="icon" Data="{StaticResource MenuIcon}" StrokeThickness="2.5"/>
                             <Button.ContextMenu>
                                 <ContextMenu Placement="Bottom">
                                     <MenuItem Header="Unstage All" Click="unstageAllMenuItem_Click"/>
@@ -113,8 +146,11 @@
                             </Button.ContextMenu>
                         </Button>
                     </Grid>
-                    <ListBox x:Name="stagedChangesListBox" Grid.Row="1" SelectionMode="Multiple"
+                  </Border>
+                    <ListBox x:Name="stagedChangesListBox" Grid.Row="1" SelectionMode="Multiple" Margin="4"
                              ScrollViewer.HorizontalScrollBarVisibility="Auto" SelectionChanged="ChangesSelectionChanged"/>
+                    <TextBlock Grid.Row="1" Classes="empty" Text="No staged changes"
+                               IsVisible="{Binding !#stagedChangesListBox.ItemCount}"/>
                 </Grid>
             </Border>
         </Grid>
@@ -123,18 +159,25 @@
         <Grid x:Name="commitDiffGrid" Grid.Column="2">
             <Grid.RowDefinitions>
                 <RowDefinition Height="*" MinHeight="100"/>
-                <RowDefinition Height="6"/>
-                <RowDefinition Height="160" MinHeight="138"/>
+                <RowDefinition Height="10"/>
+                <RowDefinition Height="170" MinHeight="138"/>
             </Grid.RowDefinitions>
             <Border Classes="panel">
-                <Grid RowDefinitions="Auto,*" RowSpacing="6">
-                    <Grid ColumnDefinitions="*,Auto">
-                        <TextBlock Classes="heading" Text="Changes Preview"/>
-                        <Button x:Name="compareButton" Grid.Column="1" Content="Compare side by side"
-                                ToolTip.Tip="Compare the selected file in a separate window" Click="compareButton_Click"/>
-                    </Grid>
+                <Grid RowDefinitions="Auto,*">
+                    <Border Classes="heading">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                            <TextBlock Classes="heading" Text="Preview"/>
+                            <TextBlock x:Name="previewName" Grid.Column="1" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource SecondaryText}" TextTrimming="CharacterEllipsis"/>
+                            <Button x:Name="compareButton" Grid.Column="2" Content="Compare side by side"
+                                    FontSize="13" Padding="10,2" Height="26" IsEnabled="False"
+                                    ToolTip.Tip="Compare the selected file in a separate window" Click="compareButton_Click"/>
+                        </Grid>
+                    </Border>
+                    <TextBlock Grid.Row="1" Classes="empty" Text="Select a file to preview changes"
+                               IsVisible="{Binding !#compareButton.IsEnabled}"/>
                     <ScrollViewer x:Name="previewScroll" Grid.Row="1" HorizontalScrollBarVisibility="Auto"
-                                  VerticalScrollBarVisibility="Auto">
+                                  VerticalScrollBarVisibility="Auto" Margin="12,8">
                         <SelectableTextBlock x:Name="previewTextBox" FontSize="13" TextWrapping="NoWrap"
                                              FontFamily="Cascadia Mono,Consolas,Menlo,DejaVu Sans Mono,monospace"/>
                     </ScrollViewer>
@@ -155,11 +198,13 @@
             </Border>
             <GridSplitter Grid.Row="1" ResizeDirection="Rows" HorizontalAlignment="Stretch"/>
             <Border Grid.Row="2" Classes="panel">
-                <Grid RowDefinitions="Auto,*,Auto" RowSpacing="6">
+                <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
+                  <Border Classes="heading">
                     <Grid ColumnDefinitions="*,Auto">
-                        <TextBlock Classes="heading" Text="Commit Message"/>
-                        <Button Grid.Column="1" Classes="tool" Content="▼" FontSize="11"
+                        <TextBlock Classes="heading" Text="Commit message"/>
+                        <Button Grid.Column="1" Classes="tool flat" AutomationProperties.Name="Commit mode"
                                 ToolTip.Tip="Commit mode" Click="ToolButton_Click">
+                            <Path Classes="icon" Data="{StaticResource MenuIcon}" StrokeThickness="2.5"/>
                             <Button.ContextMenu>
                                 <ContextMenu Placement="Bottom">
                                     <MenuItem Header="Enable Simple Mode" Click="simpleModeMenuItem_Click"/>
@@ -168,10 +213,12 @@
                             </Button.ContextMenu>
                         </Button>
                     </Grid>
+                  </Border>
                     <TextBox x:Name="commitMessageTextBox" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap"
+                             Margin="10,0" PlaceholderText="Describe your changes" AutomationProperties.Name="Commit message"
                              ScrollViewer.VerticalScrollBarVisibility="Auto"/>
-                    <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="4">
-                        <Button x:Name="syncButton" Classes="action accent" Content="Sync" ToolTip.Tip="Sync changes with server" Click="syncButton_Click"/>
+                    <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="6" Margin="10,0,10,10">
+                        <Button x:Name="syncButton" Classes="action accent" MinWidth="76" Content="Sync" ToolTip.Tip="Sync changes with server" Click="syncButton_Click"/>
                         <Button x:Name="commitAndPushButton" Grid.Column="1" Classes="action" Content="Commit &amp; Push" ToolTip.Tip="Commit and push changes to server" Click="commitAndPushButton_Click"/>
                         <Button x:Name="commitButton" Grid.Column="3" Classes="action" Content="Commit" ToolTip.Tip="Commit changes to local repository" Click="commitButton_Click"/>
                         <Button x:Name="pullButton" Grid.Column="4" Classes="action" Content="Pull" ToolTip.Tip="Pull changes from remote server" Click="pullButton_Click"/>

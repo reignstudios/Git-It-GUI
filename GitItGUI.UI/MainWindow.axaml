@@ -5,17 +5,61 @@
         x:Class="GitItGUI.UI.MainWindow" Icon="/Images/AppIcon.ico"
         Title="Git-It-GUI" Width="1150" Height="760" MinWidth="1000" MinHeight="650"
         WindowStartupLocation="CenterScreen">
+  <Window.Resources>
+    <DataTemplate x:Key="RepositoryName">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <Path Classes="icon" Data="M1,3 H6 L8,5 H15 V13 H1 Z"/>
+        <TextBlock Text="{Binding}" MaxWidth="180" TextTrimming="CharacterEllipsis"/>
+      </StackPanel>
+    </DataTemplate>
+  </Window.Resources>
+  <Window.Styles>
+    <Style Selector="Border.repository">
+      <Setter Property="CornerRadius" Value="7,7,0,0"/>
+      <Setter Property="BorderThickness" Value="0,3,0,0"/>
+      <Setter Property="Background" Value="{DynamicResource Workspace}"/>
+      <Setter Property="Padding" Value="2,0,6,3"/>
+    </Style>
+    <Style Selector="Border.repository.active">
+      <Setter Property="BorderBrush" Value="{DynamicResource ActiveInk}"/>
+      <Setter Property="Background" Value="{DynamicResource Surface}"/>
+    </Style>
+    <Style Selector="Border.repository.active Button.select">
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="{DynamicResource ActiveInk}"/>
+    </Style>
+    <Style Selector="Border.repository.active Path.icon">
+      <Setter Property="Stroke" Value="{DynamicResource ActiveInk}"/>
+    </Style>
+    <Style Selector="Button.closeTab">
+      <Setter Property="Width" Value="24"/>
+      <Setter Property="Height" Value="24"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="Foreground" Value="{DynamicResource SecondaryText}"/>
+      <Setter Property="FontSize" Value="17"/>
+    </Style>
+  </Window.Styles>
   <Grid>
     <Grid x:Name="screens" RowDefinitions="Auto,*">
-      <Border x:Name="repositoryBar" IsVisible="False" Padding="12,7"
-              BorderThickness="0,0,0,1" BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
-              Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}">
-        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-          <Button x:Name="home" Content="Home" Click="HomeClick" ToolTip.Tip="Recent repositories and settings"/>
-          <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-            <StackPanel x:Name="repositoryTabs" Orientation="Horizontal" Spacing="6"/>
+      <Border x:Name="repositoryBar" IsVisible="False" Padding="10,0,14,0"
+              Background="{DynamicResource TabStrip}">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+          <Button x:Name="home" Classes="flat" Click="HomeClick" ToolTip.Tip="Recent repositories and settings">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <Path Classes="icon" Data="M1,7 L8,1 L15,7 M3,6 V14 H6 V9 H10 V14 H13 V6"/>
+              <TextBlock Text="Home"/>
+            </StackPanel>
+          </Button>
+          <ScrollViewer Grid.Column="1" Margin="0,7,0,0" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="repositoryTabs" Orientation="Horizontal" Spacing="5"/>
           </ScrollViewer>
-          <Button Grid.Column="2" Content="+ Open" Click="OpenClick" ToolTip.Tip="Open another repository (Ctrl+O)"/>
+          <Button Grid.Column="2" Click="OpenClick" ToolTip.Tip="Open another repository (Ctrl+O)">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Path Classes="icon" Data="M2,8 H14 M8,2 V14"/>
+              <TextBlock Text="Open"/>
+            </StackPanel>
+          </Button>
         </Grid>
       </Border>
       <Grid Grid.Row="1" x:Name="pages">
