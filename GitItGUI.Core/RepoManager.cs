@@ -26,7 +26,12 @@ namespace GitItGUI.Core
 		public Repository repository {get; private set;}
 		private bool pauseGitCommanderStdWrites;
 		public RepositoryWorker dispatcher { get; }
-		public event Action<string> TerminalOutput;
+		public event Action<string> CommandStarted, CommandOutput;
+		public event Action<string> TerminalOutput
+		{
+			add { CommandStarted += value; CommandOutput += value; }
+			remove { CommandStarted -= value; CommandOutput -= value; }
+		}
 		public string CanceledCommand { get; private set; }
 		private volatile bool disposing;
 		private volatile RepositoryWatcher watcher;
@@ -123,26 +128,26 @@ namespace GitItGUI.Core
 
 		private void DebugLog_RunExeDebugLineCallback(string line)
 		{
-			TerminalOutput?.Invoke(line);
+			CommandStarted?.Invoke(line);
 			DebugLog.Log(line);
 		}
 
 		private void DebugLog_StdCallback(string line)
 		{
 			if (pauseGitCommanderStdWrites) return;
-			TerminalOutput?.Invoke(line);
+			CommandOutput?.Invoke(line);
 			DebugLog.Log(line);
 		}
 
 		private void DebugLog_StdWarningCallback(string line)
 		{
-			TerminalOutput?.Invoke("WARNING: " + line);
+			CommandOutput?.Invoke("WARNING: " + line);
 			DebugLog.LogWarning(line);
 		}
 
 		private void DebugLog_StdErrorCallback(string line)
 		{
-			TerminalOutput?.Invoke("ERROR: " + line);
+			CommandOutput?.Invoke("ERROR: " + line);
 			DebugLog.LogError(line);
 		}
 

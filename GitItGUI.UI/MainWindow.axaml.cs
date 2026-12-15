@@ -15,7 +15,6 @@ public partial class MainWindow : Window
 {
 	public static MainWindow singleton { get; private set; }
 	private bool closed;
-	private RepoManager processingManager;
 
 	public MainWindow()
 	{
@@ -108,6 +107,7 @@ public partial class MainWindow : Window
 	protected override void OnClosed(EventArgs e)
 	{
 		closed = true;
+		processingOverlay?.End();
 		if (screens != null)
 		{
 			var settings = AppManager.settings;
@@ -146,21 +146,8 @@ public partial class MainWindow : Window
 		if (screens.IsEnabled) ActiveRepository?.RefreshIfDirty();
 	});
 
-	public void ShowProcessingOverlay() => OnUI(() =>
-	{
-		if (processingManager != null) processingManager.TerminalOutput -= processingOverlay.SetStatusText;
-		processingManager = (opening ?? ActiveRepository)?.repoManager;
-		if (processingManager != null) processingManager.TerminalOutput += processingOverlay.SetStatusText;
-		processingOverlay.SetStatusText("");
-		processingOverlay.SetOperation(processingManager?.repository?.CurrentOperation);
-		processingOverlay.IsVisible = true;
-	});
-	public void HideProcessingOverlay() => OnUI(() =>
-	{
-		if (processingManager != null) processingManager.TerminalOutput -= processingOverlay.SetStatusText;
-		processingManager = null;
-		processingOverlay.IsVisible = false;
-	});
+	public void ShowProcessingOverlay() => OnUI(() => processingOverlay.Begin((opening ?? ActiveRepository)?.repoManager));
+	public void HideProcessingOverlay() => OnUI(processingOverlay.End);
 	public void ShowWaitingOverlay() => OnUI(() => waitingOverlay.IsVisible = true);
 	public void HideWaitingOverlay() => OnUI(() => waitingOverlay.IsVisible = false);
 	public void HideMergingOverlay() => OnUI(() => mergingOverlay.IsVisible = false);

@@ -49,7 +49,7 @@ namespace GitCommander
 		{
 			lock (this)
 			{
-				return Git("push", "--delete", "--", remote, branch);
+				return Git("push", "--progress", "--delete", "--", remote, branch);
 			}
 		}
 
@@ -263,7 +263,7 @@ namespace GitCommander
 		{
 			lock (this)
 			{
-				return Git("push", "-u", "--", remote, branch);
+				return Git("push", "--progress", "-u", "--", remote, branch);
 			}
 		}
 

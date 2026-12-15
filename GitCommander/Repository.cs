@@ -47,7 +47,7 @@ namespace GitCommander
 					lastError = "Cannot determine a local folder name from the repository URL.";
 					return false;
 				}
-				if (Execute(["clone", "--", url, name], directory: path) != 0) return false;
+				if (Execute(["clone", "--progress", "--", url, name], directory: path) != 0) return false;
 				repoClonedPath = name;
 				return true;
 			}

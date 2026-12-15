@@ -138,6 +138,32 @@ public class BranchTests
 	}
 
 	[Fact]
+	public void TransferProgressDoesNotContaminateResultsOrChangeGarbageCollection()
+	{
+		using var source = new TestRepo();
+		using var local = new TestRepo();
+		source.Git("commit", "--allow-empty", "-m", "first");
+		local.Git("remote", "add", "origin", source.Path);
+		var repo = local.Open();
+		var commands = new List<string>();
+		var output = new List<string>();
+		repo.RunExeDebugLineCallback += commands.Add;
+		repo.StdCallback += output.Add;
+		Assert.True(repo.Fetch("origin", "main"), repo.lastError);
+		Assert.Contains("GitCommander: git fetch --progress -- origin main", commands);
+		Assert.NotEmpty(output);
+		Assert.Empty(repo.lastResult);
+		Assert.Empty(repo.lastError);
+
+		local.Git("checkout", "-B", "main", "--track", "origin/main");
+		source.Git("commit", "--allow-empty", "-m", "next");
+		Assert.True(repo.Pull(), repo.lastError);
+		Assert.Equal(source.Git("rev-parse", "HEAD"), local.Git("rev-parse", "HEAD"));
+		Assert.True(repo.GarbageCollect(), repo.lastError);
+		Assert.Equal("GitCommander: git gc", commands.Last());
+	}
+
+	[Fact]
 	public void SyncComparesHeadToLiveUpstreamEvenWhenTrackingRefIsStaleOrGone()
 	{
 		using var source = new TestRepo();

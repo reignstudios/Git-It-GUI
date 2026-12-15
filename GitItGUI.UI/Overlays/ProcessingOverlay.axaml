@@ -24,10 +24,19 @@
 			<Grid ColumnDefinitions="*,96" ColumnSpacing="12" Height="42">
 				<TextBox x:Name="statusTextBox" IsReadOnly="True" TextWrapping="NoWrap"
 				         VerticalContentAlignment="Center" ScrollViewer.HorizontalScrollBarVisibility="Auto"
-				         ScrollViewer.VerticalScrollBarVisibility="Disabled" AutomationProperties.Name="Terminal output"/>
+				         ScrollViewer.VerticalScrollBarVisibility="Disabled" AutomationProperties.Name="Git command"/>
 				<Button x:Name="cancelButton" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center"
 				        Content="Cancel" IsEnabled="False" Click="CancelClick"
 				        ToolTip.Tip="Stop this command and its child processes. Existing changes are not rolled back."/>
+			</Grid>
+			<Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="6">
+				<TextBlock Text="Output" FontWeight="SemiBold"/>
+				<TextBlock x:Name="elapsedText" Grid.Column="1" Foreground="{DynamicResource SecondaryText}"/>
+				<TextBox x:Name="outputTextBox" Grid.Row="1" Grid.ColumnSpan="2" Height="154"
+				         IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
+				         FontFamily="Cascadia Mono,Consolas,Menlo,DejaVu Sans Mono,monospace" FontSize="13"
+				         ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto"
+				         PlaceholderText="Waiting for Git output…" AutomationProperties.Name="Git output"/>
 			</Grid>
 		</StackPanel>
 	</Border>

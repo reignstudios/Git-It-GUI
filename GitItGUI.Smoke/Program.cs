@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
@@ -34,15 +33,19 @@ window.Show();
 
 void Wait(Func<bool> condition, [CallerArgumentExpression(nameof(condition))] string description = "")
 {
-	var timer = Stopwatch.StartNew();
-	do
+	// Run the dispatcher loop so timers (including batched Git output) tick too.
+	var frame = new DispatcherFrame();
+	using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+	using var timeout = deadline.Token.Register(() => Dispatcher.UIThread.Post(() => frame.Continue = false));
+	using var poll = DispatcherTimer.Run(() =>
 	{
-		Dispatcher.UIThread.RunJobs();
 		window.UpdateLayout();
-		if (condition()) return;
-		Thread.Yield();
-	} while (timer.Elapsed < TimeSpan.FromSeconds(20));
-	throw new TimeoutException(description);
+		if (!condition()) return true;
+		frame.Continue = false;
+		return false;
+	}, TimeSpan.FromMilliseconds(10));
+	Dispatcher.UIThread.PushFrame(frame);
+	if (deadline.IsCancellationRequested) throw new TimeoutException(description);
 }
 
 void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -102,19 +105,33 @@ if (first.Git("diff", "--cached") != "") throw new Exception("Hunk was not unsta
 // The dialog and its controls must stay put when output or cancellation availability changes.
 var processing = window.FindControl<ProcessingOverlay>("processingOverlay");
 var status = processing.FindControl<TextBox>("statusTextBox");
+var output = processing.FindControl<TextBox>("outputTextBox");
 var cancel = processing.FindControl<Button>("cancelButton");
 var dialog = (Border)processing.Content;
 var controls = (Grid)status.Parent;
-var layout = () => (dialog.Bounds, controls.Bounds, status.Bounds, cancel.Bounds);
+var layout = () => (dialog.Bounds, controls.Bounds, status.Bounds, cancel.Bounds, output.Bounds);
+var manager = original.repoManager;
 window.ShowProcessingOverlay();
-processing.SetStatusText("git status");
-window.UpdateLayout();
+var version = manager.dispatcher.RunAsync(() => manager.repository.RunGenericCmd("git version"));
+Wait(() => version.IsCompletedSuccessfully && output.Text?.StartsWith("git version ") == true);
+if (status.Text != "GitCommander: git version" || output.Text != manager.repository.lastResult)
+	throw new Exception("Command and output were not kept separate");
+output.Focus();
+output.SelectAll();
+if (!output.IsReadOnly || !output.CanCopy || output.SelectedText != output.Text)
+	throw new Exception("Expected selectable, read-only Git output");
+output.ClearSelection();
 if (!cancel.IsEffectivelyVisible || cancel.IsEnabled || cancel.Bounds.Width == 0 || status.Bounds.Width == 0)
 	throw new Exception("Expected a visible, disabled Cancel button next to the status field");
 var shortBounds = layout();
-string longCommand = "GitCommander: git --no-optional-locks status --porcelain=v2 -z --untracked-files=all -- " + new string('a', 200);
-processing.SetStatusText(longCommand);
-window.UpdateLayout();
+string command = "git log -1 --format=" + string.Join("%n", Enumerable.Range(1, 80));
+string longCommand = "GitCommander: " + command;
+var running = manager.dispatcher.RunAsync(() => manager.repository.RunGenericCmd(command));
+Wait(() => running.IsCompletedSuccessfully && status.Text == longCommand);
+var logScroll = output.GetVisualDescendants().OfType<ScrollViewer>().First();
+Wait(() => logScroll.Offset.Y > 0);
+if (!output.Text.EndsWith("80") || output.Text.Contains("git version"))
+	throw new Exception("Expected the latest command's output only");
 if (layout() != shortBounds || status.TextWrapping != Avalonia.Media.TextWrapping.NoWrap)
 	throw new Exception("Long Git output changed the processing dialog layout");
 var scroll = status.GetVisualDescendants().OfType<ScrollViewer>().First();
@@ -138,6 +155,9 @@ Wait(() => cloneConnection.IsCompleted && cancel.IsEffectivelyVisible && cancel.
 if (layout() != shortBounds) throw new Exception("Enabling Cancel moved the processing controls");
 using (var client = cloneConnection.GetAwaiter().GetResult())
 {
+	Wait(() => !string.IsNullOrEmpty(output.Text));
+	if (status.Text != "GitCommander: git clone" || output.Text.Contains("git version") || layout() != shortBounds)
+		throw new Exception("Expected live clone output in a fresh, fixed-size dialog");
 	Click(cancel);
 	if (cancel.IsEnabled || !cancel.IsVisible) throw new Exception("Cancel should remain visible but disabled after clicking");
 	Wait(() => cloning.IsCompleted);
@@ -151,7 +171,6 @@ using (var client = cloneConnection.GetAwaiter().GetResult())
 // A tab can also be closed during a background transfer. Disposal must
 // stop Git before joining the worker.
 first.Git("remote", "add", "origin", $"git://{server.LocalEndpoint}/test");
-var manager = original.repoManager;
 string canceled = null;
 manager.repository.OperationCanceled += command => canceled = command;
 var pending = manager.dispatcher.RunAsync(() => manager.repository.Fetch());

@@ -377,32 +377,32 @@ namespace GitCommander
 
 		public bool InitPullSubmodules()
 		{
-			lock (this) return Git("submodule", "update", "--init", "--recursive");
+			lock (this) return Git("submodule", "update", "--progress", "--init", "--recursive");
 		}
 
 		public bool PullSubmodules()
 		{
-			lock (this) return Git("submodule", "update", "--recursive");
+			lock (this) return Git("submodule", "update", "--progress", "--recursive");
 		}
 
 		public bool Fetch()
 		{
-			lock (this) return Git("fetch");
+			lock (this) return Git("fetch", "--progress");
 		}
 
 		public bool Fetch(string remote, string branch)
 		{
-			lock (this) return Git("fetch", "--", remote, branch);
+			lock (this) return Git("fetch", "--progress", "--", remote, branch);
 		}
 
 		public bool Pull()
 		{
-			lock (this) return Git("pull");
+			lock (this) return Git("pull", "--progress");
 		}
 
 		public bool Push()
 		{
-			lock (this) return Git("push");
+			lock (this) return Git("push", "--progress");
 		}
 
 		public bool Commit(string message, string onlyPath = null)
