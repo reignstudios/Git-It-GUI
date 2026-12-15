@@ -8,9 +8,9 @@ Git-It-GUI is a desktop Git client built with C#, .NET 10 and Avalonia UI. It ru
 Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) or newer, [Git](https://git-scm.com/) 2.41+ and [Git LFS](https://git-lfs.com/) 1.5.5+. Make sure `git` and `git lfs` work on your PATH.
 
 ```sh
-dotnet build GitItGUI.sln
+dotnet build GitItGUI.slnx
 dotnet run --project GitItGUI.UI
-dotnet test GitItGUI.sln
+dotnet test GitItGUI.slnx
 dotnet run --project GitItGUI.Smoke -c Release
 ```
 
@@ -53,13 +53,13 @@ Copy the entire publish directory when cross-building. These are unpackaged buil
 - Linux: use a glibc desktop with X11 or XWayland, fontconfig, and `xdg-utils` for opening files and folders. **Open file location** opens the containing folder.
 - macOS: Homebrew Git and Git LFS are detected even when started outside a shell. **Open file location** selects the file in Finder. Intel Macs use Avalonia's built-in raster decoder because the current ImageMagick package ships only for Apple silicon on macOS; uncommon image and PDF previews are limited there.
 
-For native validation, run `dotnet test GitItGUI.sln -c Release` on the target OS. Then launch the app, open a repository using the folder picker, check file reveal and image preview, edit a file externally, return to the window and compare the change. Test both cancellation and saving in a disposable merge conflict. Cross-publishing alone does not exercise desktop integration.
+For native validation, run `dotnet test GitItGUI.slnx -c Release` on the target OS. Then launch the app, open a repository using the folder picker, check file reveal and image preview, edit a file externally, return to the window and compare the change. Test both cancellation and saving in a disposable merge conflict. Cross-publishing alone does not exercise desktop integration.
 
 ## Automated builds and releases
 
 [Desktop builds](.github/workflows/desktop.yml) runs on GitHub Actions. Pull requests build all six targets and run tests on Windows, Linux and macOS. Windows ARM64 is cross-published on an x64 host. Linux and macOS use native x64 and ARM64 runners.
 
-Pushes to `dev`, `main` or `master` and manual runs also produce downloadable artifacts for seven days. Pushing a tag like `v1.2.3` sets the application version to `1.2.3` and creates a GitHub Release **only after all builds and tests pass**. The release includes SHA-256 checksums and:
+Pushes to `dev`, `main` or `master` and manual runs also produce downloadable artifacts for seven days. Pushing a tag like `v2.0.0` sets the application version to `2.0.0` and creates a GitHub Release **only after all builds and tests pass**. The release includes SHA-256 checksums and:
 
 - Windows x64 and ARM64: per-user `.exe` installers and portable `.zip` archives.
 - Linux x64 and ARM64: `.AppImage` files (mark executable after downloading).
@@ -72,16 +72,16 @@ Actions must be enabled, and the release job needs `contents: write` for the rep
 Publish a self-contained **directory** first, then package on the target OS. The Windows script restores a pinned Inno Setup compiler into `packaging/obj`. It can build either Windows architecture. The Linux script uses authenticated `gh` to download checksum-verified AppImage tools. The macOS script uses `codesign` and `hdiutil`. Outputs go into `artifacts/`.
 
 ```powershell
-dotnet publish GitItGUI.UI -c Release -r win-x64 --self-contained true -p:Version=1.2.3
-./packaging/windows.ps1 -Rid win-x64 -Version 1.2.3
+dotnet publish GitItGUI.UI -c Release -r win-x64 --self-contained true -p:Version=2.0.0
+./packaging/windows.ps1 -Rid win-x64 -Version 2.0.0
 ```
 
 ```sh
 rid=linux-x64  # or linux-arm64, osx-arm64 or osx-x64, matching the host
-dotnet publish GitItGUI.UI -c Release -r "$rid" --self-contained true -p:Version=1.2.3
+dotnet publish GitItGUI.UI -c Release -r "$rid" --self-contained true -p:Version=2.0.0
 case "$rid" in
-  linux-*) bash packaging/linux.sh "$rid" 1.2.3 ;;
-  osx-*)   bash packaging/macos.sh "$rid" 1.2.3 ;;
+  linux-*) bash packaging/linux.sh "$rid" 2.0.0 ;;
+  osx-*)   bash packaging/macos.sh "$rid" 2.0.0 ;;
 esac
 ```
 

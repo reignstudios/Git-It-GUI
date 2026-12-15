@@ -34,7 +34,7 @@ public partial class MainWindow : Window
 			overlay.PropertyChanged += OverlayChanged;
 		startScreen.Init();
 		KeyDown += WorkspaceKeyDown;
-		Title += " v" + VersionInfo.versionType;
+		Title += " v" + VersionInfo.version;
 		// Restore the normal size, not desktop coordinates from a previous monitor layout.
 		if (settings.winWidth > 0 && settings.winHeight > 0)
 		{

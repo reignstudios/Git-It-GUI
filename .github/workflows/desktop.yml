@@ -60,8 +60,8 @@ jobs:
         if: matrix.rid != 'win-arm64'
         shell: bash
         run: |
-          dotnet build GitItGUI.sln -c Release -p:Version="$APP_VERSION"
-          dotnet test GitItGUI.sln -c Release --no-build
+          dotnet build GitItGUI.slnx -c Release -p:Version="$APP_VERSION"
+          dotnet test GitItGUI.slnx -c Release --no-build
           dotnet run --project GitItGUI.Smoke -c Release -p:Version="$APP_VERSION"
       - name: Publish self-contained desktop app
         shell: bash

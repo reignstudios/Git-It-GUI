@@ -21,9 +21,4 @@ using System.Runtime.InteropServices;
 public static class VersionInfo
 {
 	public static readonly string version = typeof(VersionInfo).Assembly.GetName().Version.ToString(3);
-#if DEBUG
-	public static readonly string versionType = version + "d";
-#else
-	public static readonly string versionType = version + "r";
-#endif
 }
