@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -98,13 +99,39 @@ if (first.Git("show", ":notes.txt") != "first\ntwo\nthree" || second.Git("status
 Apply("stagedChangesListBox", "applyHunk");
 if (first.Git("diff", "--cached") != "") throw new Exception("Hunk was not unstaged");
 
+// Status lines and the optional Cancel button must not move the processing dialog.
+var processing = window.FindControl<ProcessingOverlay>("processingOverlay");
+var status = processing.FindControl<TextBox>("statusTextBox");
+var dialog = (Border)processing.Content;
+window.ShowProcessingOverlay();
+processing.SetStatusText("git status");
+window.UpdateLayout();
+var shortBounds = dialog.Bounds;
+string longCommand = "GitCommander: git --no-optional-locks status --porcelain=v2 -z --untracked-files=all -- " + new string('a', 200);
+processing.SetStatusText(longCommand);
+window.UpdateLayout();
+if (shortBounds.Height == 0 || dialog.Bounds != shortBounds || status.TextWrapping != Avalonia.Media.TextWrapping.NoWrap)
+	throw new Exception("Long Git output changed the processing dialog layout");
+var scroll = status.GetVisualDescendants().OfType<ScrollViewer>().First();
+if (scroll.Extent.Width <= scroll.Viewport.Width) throw new Exception("Expected horizontally scrollable Git output");
+status.Focus();
+status.SelectAll();
+if (!status.IsReadOnly || !status.CanCopy || status.SelectedText != longCommand)
+	throw new Exception("Expected selectable, read-only processing output");
+status.Copy();
+var copied = window.Clipboard.TryGetTextAsync();
+Wait(() => copied.IsCompleted);
+if (copied.GetAwaiter().GetResult() != longCommand) throw new Exception("Clipboard did not receive the full command");
+window.HideProcessingOverlay();
+
 // Exercise Cancel with a local server that accepts connections but never replies.
 using var server = new TcpListener(IPAddress.Loopback, 0);
 server.Start();
 var cloning = window.CloneRepository(data.Path, $"git://{server.LocalEndpoint}/pending.git");
 var cloneConnection = server.AcceptTcpClientAsync();
-var cancel = window.FindControl<ProcessingOverlay>("processingOverlay").FindControl<Button>("cancelButton");
+var cancel = processing.FindControl<Button>("cancelButton");
 Wait(() => cloneConnection.IsCompleted && cancel.IsEffectivelyVisible);
+if (dialog.Bounds != shortBounds) throw new Exception("Cancel button moved the processing dialog");
 using (var client = cloneConnection.GetAwaiter().GetResult())
 {
 	Click(cancel);
