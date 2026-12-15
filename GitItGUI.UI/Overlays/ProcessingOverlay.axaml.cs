@@ -15,14 +15,16 @@ namespace GitItGUI.UI.Overlays
 		public void SetOperation(Repository.GitOperation operation)
 		{
 			cancelButton.Tag = operation;
-			cancelButton.Content = "Cancel git " + operation?.Name;
-			cancelButton.IsVisible = operation != null;
+			cancelButton.IsEnabled = operation is { Canceled: false };
 		}
 
 		private async void CancelClick(object sender, RoutedEventArgs e)
 		{
-			if (cancelButton.Tag is Repository.GitOperation operation)
-				await MainWindow.singleton.CancelOperation(operation);
+			if (cancelButton.Tag is not Repository.GitOperation operation) return;
+			cancelButton.IsEnabled = false;
+			await MainWindow.singleton.CancelOperation(operation);
+			if (cancelButton.Tag == operation && !operation.Canceled)
+				cancelButton.IsEnabled = true;
 		}
 
 		public void SetStatusText(string text)

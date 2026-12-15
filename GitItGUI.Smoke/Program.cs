@@ -99,18 +99,23 @@ if (first.Git("show", ":notes.txt") != "first\ntwo\nthree" || second.Git("status
 Apply("stagedChangesListBox", "applyHunk");
 if (first.Git("diff", "--cached") != "") throw new Exception("Hunk was not unstaged");
 
-// Status lines and the optional Cancel button must not move the processing dialog.
+// The dialog and its controls must stay put when output or cancellation availability changes.
 var processing = window.FindControl<ProcessingOverlay>("processingOverlay");
 var status = processing.FindControl<TextBox>("statusTextBox");
+var cancel = processing.FindControl<Button>("cancelButton");
 var dialog = (Border)processing.Content;
+var controls = (Grid)status.Parent;
+var layout = () => (dialog.Bounds, controls.Bounds, status.Bounds, cancel.Bounds);
 window.ShowProcessingOverlay();
 processing.SetStatusText("git status");
 window.UpdateLayout();
-var shortBounds = dialog.Bounds;
+if (!cancel.IsEffectivelyVisible || cancel.IsEnabled || cancel.Bounds.Width == 0 || status.Bounds.Width == 0)
+	throw new Exception("Expected a visible, disabled Cancel button next to the status field");
+var shortBounds = layout();
 string longCommand = "GitCommander: git --no-optional-locks status --porcelain=v2 -z --untracked-files=all -- " + new string('a', 200);
 processing.SetStatusText(longCommand);
 window.UpdateLayout();
-if (shortBounds.Height == 0 || dialog.Bounds != shortBounds || status.TextWrapping != Avalonia.Media.TextWrapping.NoWrap)
+if (layout() != shortBounds || status.TextWrapping != Avalonia.Media.TextWrapping.NoWrap)
 	throw new Exception("Long Git output changed the processing dialog layout");
 var scroll = status.GetVisualDescendants().OfType<ScrollViewer>().First();
 if (scroll.Extent.Width <= scroll.Viewport.Width) throw new Exception("Expected horizontally scrollable Git output");
@@ -129,12 +134,12 @@ using var server = new TcpListener(IPAddress.Loopback, 0);
 server.Start();
 var cloning = window.CloneRepository(data.Path, $"git://{server.LocalEndpoint}/pending.git");
 var cloneConnection = server.AcceptTcpClientAsync();
-var cancel = processing.FindControl<Button>("cancelButton");
-Wait(() => cloneConnection.IsCompleted && cancel.IsEffectivelyVisible);
-if (dialog.Bounds != shortBounds) throw new Exception("Cancel button moved the processing dialog");
+Wait(() => cloneConnection.IsCompleted && cancel.IsEffectivelyVisible && cancel.IsEffectivelyEnabled);
+if (layout() != shortBounds) throw new Exception("Enabling Cancel moved the processing controls");
 using (var client = cloneConnection.GetAwaiter().GetResult())
 {
 	Click(cancel);
+	if (cancel.IsEnabled || !cancel.IsVisible) throw new Exception("Cancel should remain visible but disabled after clicking");
 	Wait(() => cloning.IsCompleted);
 	var message = window.FindControl<MessageOverlay>("messageOverlay");
 	if (!message.IsVisible || message.FindControl<TextBlock>("titleTextBox").Text != "Operation canceled")

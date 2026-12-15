@@ -16,17 +16,17 @@
 			</Style.Animations>
 		</Style>
 	</UserControl.Styles>
-	<Border Classes="panel" MaxWidth="720" VerticalAlignment="Center" Margin="16" Padding="20">
+	<Border Classes="panel" Width="720" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16" Padding="20">
 		<StackPanel Spacing="16">
 			<TextBlock Text="Processing…" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center"/>
 			<Image x:Name="spinnerImage" Source="avares://GitItGUI.UI/Images/Processing.png"
 			       Width="72" Height="72" HorizontalAlignment="Center" RenderTransformOrigin="50%,50%"/>
-			<Grid ColumnDefinitions="*,Auto" Height="42">
+			<Grid ColumnDefinitions="*,96" ColumnSpacing="12" Height="42">
 				<TextBox x:Name="statusTextBox" IsReadOnly="True" TextWrapping="NoWrap"
 				         VerticalContentAlignment="Center" ScrollViewer.HorizontalScrollBarVisibility="Auto"
 				         ScrollViewer.VerticalScrollBarVisibility="Disabled" AutomationProperties.Name="Terminal output"/>
-				<Button x:Name="cancelButton" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center"
-				        IsVisible="False" Click="CancelClick"
+				<Button x:Name="cancelButton" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+				        Content="Cancel" IsEnabled="False" Click="CancelClick"
 				        ToolTip.Tip="Stop this command and its child processes. Existing changes are not rolled back."/>
 			</Grid>
 		</StackPanel>
