@@ -51,6 +51,7 @@ namespace GitCommander
 		public bool isUntracked {get; internal set;}
 		public FileStates state {get; internal set;}
 		public FileConflictTypes conflictType {get; internal set;}
+		public string conflictIdentity {get; internal set;}
 		public bool isLFS {get; internal set;}
 		public bool isSubmodule {get; internal set;}
 
@@ -141,7 +142,8 @@ namespace GitCommander
 			lock (this)
 			{
 				fileStates = null;
-				if (Execute(["status", "--porcelain=v2", "-z", "--untracked-files=all"], raw: true) != 0)
+				// A read-only refresh must not rewrite the index and dirty the watcher again.
+				if (Execute(["--no-optional-locks", "status", "--porcelain=v2", "-z", "--untracked-files=all"], raw: true) != 0)
 					return false;
 				try
 				{
@@ -174,6 +176,29 @@ namespace GitCommander
 			fileState = GetFileStates(out var states, getLFSState)
 				? Array.Find(states, s => s.filename == filename) : null;
 			return fileState != null;
+		}
+
+		public bool IsSameConflict(FileState file)
+		{
+			lock (this)
+			{
+				// Unmerged records never participate in rename detection. Limit this
+				// pre-save check to one path even when resolving many files in a row.
+				return file.conflictIdentity != null &&
+					Execute(["--no-optional-locks", "--literal-pathspecs", "status", "--porcelain=v2", "-z",
+						"--", file.filename], raw: true) == 0 && lastResult == file.conflictIdentity + '\0';
+			}
+		}
+
+		public int ConflictMarkerSize(string filename)
+		{
+			lock (this)
+			{
+				if (Execute(["check-attr", "-z", "conflict-marker-size", "--", filename], raw: true) != 0)
+					throw new IOException(lastError);
+				string[] fields = lastResult.Split('\0');
+				return fields.Length == 4 && int.TryParse(fields[2], out int width) && width > 0 ? width : 7;
+			}
 		}
 
 		internal static FileState[] ParseStatus(string output)
@@ -214,6 +239,8 @@ namespace GitCommander
 				if (record[0] == 'u')
 				{
 					file.state |= FileStates.Conflicted;
+					// Include modes and all three object IDs to detect a changed index while editing.
+					file.conflictIdentity = record;
 					file.conflictType = xy switch
 					{
 						"DD" => FileConflictTypes.DeletedByBoth,
@@ -304,32 +331,23 @@ namespace GitCommander
 			}
 		}
 
-		private bool SaveBlob(string spec, string filename, out string savedFilename)
-		{
-			// Never overwrite an existing user file with a .orig/.ours/.theirs suffix.
-			savedFilename = Path.Combine(Path.GetTempPath(), $"GitItGUI-{Guid.NewGuid():N}{Path.GetExtension(filename)}");
-			try
-			{
-				using var stream = new FileStream(savedFilename, FileMode.CreateNew, FileAccess.Write);
-				if (Execute(["show", spec], destination: stream) == 0) return true;
-			}
-			catch (IOException ex)
-			{
-				lastError = ex.Message;
-				return false;
-			}
-			File.Delete(savedFilename);
-			return false;
-		}
-
-		public bool SaveOriginalFile(string filename, out string savedFilename)
-		{
-			lock (this) return SaveBlob("HEAD:" + filename, filename, out savedFilename);
-		}
-
 		public bool SaveOriginalFile(string filename, Stream stream, bool fromIndex = false)
 		{
 			lock (this) return Execute(["show", (fromIndex ? ":0:" : "HEAD:") + filename], destination: stream) == 0;
+		}
+
+		public byte[] ReadBlob(string revision, int maxBytes)
+		{
+			lock (this)
+			{
+				if (!Git("cat-file", "-s", "--", revision) || !long.TryParse(lastResult, out long size))
+					throw new IOException(lastError);
+				if (size > maxBytes) throw new NotSupportedException($"Text view is limited to {maxBytes / 1024} KiB per file.");
+				using var buffer = new MemoryStream((int)size);
+				if (Execute(["cat-file", "blob", "--", revision], destination: buffer) != 0)
+					throw new IOException(lastError);
+				return buffer.ToArray();
+			}
 		}
 
 		private static string ConflictSpec(string filename, FileConflictSources source) =>
@@ -340,11 +358,6 @@ namespace GitCommander
 				FileConflictSources.Theirs => ":3:",
 				_ => throw new ArgumentOutOfRangeException(nameof(source))
 			}) + filename;
-
-		public bool SaveConflictedFile(string filename, FileConflictSources source, out string savedFilename)
-		{
-			lock (this) return SaveBlob(ConflictSpec(filename, source), filename, out savedFilename);
-		}
 
 		public bool SaveConflictedFile(string filename, FileConflictSources source, Stream stream)
 		{
@@ -406,7 +419,7 @@ namespace GitCommander
 		{
 			lock (this)
 			{
-				var args = new List<string> { "--literal-pathspecs", "diff", "--no-color", "--no-ext-diff" };
+				var args = new List<string> { "--no-optional-locks", "--literal-pathspecs", "diff", "--no-color", "--no-ext-diff" };
 				if (staged == true) args.Add("--cached");
 				else if (staged == null) args.Add("HEAD");
 				args.Add("--");

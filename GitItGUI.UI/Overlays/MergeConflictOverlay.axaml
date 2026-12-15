@@ -22,11 +22,11 @@
 			<ProgressBar x:Name="progressBar" IsIndeterminate="True"/>
 			<WrapPanel x:Name="actions" HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="8">
 				<Button x:Name="cancelButton" Content="Cancel" Click="cancelButton_Click"/>
-				<Button x:Name="mergeToolButton" Content="Merge Tool" Click="mergeToolButton_Click"
-				        ToolTip.Tip="Open the external merge tool"/>
-				<Button Content="Use Theirs" Click="useTheirsButton_Click"
+				<Button x:Name="editButton" Content="Edit merge…" Classes="accent" Click="editButton_Click"
+				        ToolTip.Tip="Resolve individual conflicts and review the result before staging"/>
+				<Button x:Name="theirsButton" Content="Use Theirs" Click="useTheirsButton_Click"
 				        ToolTip.Tip="Accept their changes for this file and discard yours"/>
-				<Button Content="Use Yours" Click="useOursButton_Click"
+				<Button x:Name="oursButton" Content="Use Yours" Click="useOursButton_Click"
 				        ToolTip.Tip="Accept your changes for this file and discard theirs"/>
 			</WrapPanel>
 		</StackPanel>

@@ -6,15 +6,6 @@ using System.Xml.Serialization;
 
 namespace GitItGUI.Core
 {
-	public enum MergeDiffTools
-	{
-		None,
-		Meld,
-		kDiff3,
-		P4Merge,
-		DiffMerge
-	}
-
 	namespace XML
 	{
 		public class CustomErrorCodes
@@ -27,8 +18,6 @@ namespace GitItGUI.Core
 		{
 			[XmlAttribute("Theme")] public string theme = "System";
 			[XmlAttribute("WinMaximized")] public bool winMaximized = false;
-			[XmlAttribute("WinX")] public int winX = -1;
-			[XmlAttribute("WinY")] public int winY = -1;
 			[XmlAttribute("WinWidth")] public int winWidth = -1;
 			[XmlAttribute("WinHeight")] public int winHeight = -1;
 			[XmlElement("ChangesPanelHL")] public double changesPanelHL = -1;
@@ -37,7 +26,6 @@ namespace GitItGUI.Core
 			[XmlElement("ChangesPanelStagingVD")] public double changesPanelStagingVD = -1;
 			[XmlElement("ChangesPanelCommitDiffVU")] public double changesPanelCommitDiffVU = -1;
 			[XmlElement("ChangesPanelCommitDiffVD")] public double changesPanelCommitDiffVD = -1;
-			[XmlElement("MergeDiffTool")] public MergeDiffTools mergeDiffTool = MergeDiffTools.P4Merge;
 			[XmlElement("AutoRefreshChanges")] public bool autoRefreshChanges = true;
 			[XmlElement("ShowLFSTag")] public bool showLFSTags = false;
 			[XmlElement("SimpleMode")] public bool simpleMode = true;

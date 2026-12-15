@@ -28,6 +28,28 @@ namespace GitItGUI.Core
 		public Repository repository {get; private set;}
 		private bool pauseGitCommanderStdWrites;
 		public RepositoryWorker dispatcher { get; }
+		private volatile RepositoryWatcher watcher;
+		public bool HasPendingFileChanges => watcher?.HasChanges == true;
+
+		private void StopWatching()
+		{
+			watcher?.Dispose();
+			watcher = null;
+		}
+
+		private void StartWatching()
+		{
+			if (!AppManager.settings.autoRefreshChanges || watcher != null) return;
+			try
+			{
+				watcher = new RepositoryWatcher(repository.repoPath, repository.gitDirectory);
+			}
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException
+				or ArgumentException or System.ComponentModel.Win32Exception)
+			{
+				DebugLog.LogWarning($"File notifications unavailable; use manual refresh. {ex.Message}");
+			}
+		}
 
 		public RepoManager()
 		{
@@ -56,6 +78,7 @@ namespace GitItGUI.Core
 			dispatcher.Dispose();
 			lock (this)
 			{
+				StopWatching();
 				isOpen = false;
 
 				if (repository != null)
@@ -107,11 +130,13 @@ namespace GitItGUI.Core
 				// unload repo
 				if (string.IsNullOrEmpty(repoPath))
 				{
+					StopWatching();
 					repository.Close();
 					return true;
 				}
 
 				bool isRefreshMode = repoPath == repository.repoPath;
+				if (!isRefreshMode || !AppManager.settings.autoRefreshChanges) StopWatching();
 			
 				try
 				{
@@ -195,13 +220,17 @@ namespace GitItGUI.Core
 				catch (Exception e)
 				{
 					DebugLog.LogError("RepoManager.OpenRepo Failed: " + e.Message);
+					StopWatching();
 					repository.Close();
 					return false;
 				}
 			
-				// refesh partials
-				if (!RefreshBranches(isRefreshMode)) return false;
-				if (!RefreshChanges()) return false;
+				StartWatching();
+				if (!RefreshBranches(isRefreshMode) || !RefreshChanges())
+				{
+					StopWatching();
+					return false;
+				}
 
 				// check sync
 				if (IsUpToDateWithRemote(out bool yes)) isInSync = yes;
@@ -434,11 +463,12 @@ namespace GitItGUI.Core
 						process.StartInfo.FileName = "gitk";
 						if (PlatformInfo.platform == Platforms.Windows)
 						{
-							string programFilesx86, programFilesx64;
-							PlatformInfo.GetWindowsProgramFilesPath(out programFilesx86, out programFilesx64);
+							PlatformInfo.GetWindowsProgramFilesPath(out _, out string programFilesx64);
 							var installedPath = Path.Combine(programFilesx64, "Git", "cmd", "gitk.exe");
 							if (File.Exists(installedPath)) process.StartInfo.FileName = installedPath;
+							process.StartInfo.WindowStyle = ProcessWindowStyle.Maximized;
 						}
+						else PlatformInfo.ConfigureUnixTool(process.StartInfo);
 
 						process.StartInfo.WorkingDirectory = repository.repoPath;
 						if (filename != null)
@@ -446,7 +476,6 @@ namespace GitItGUI.Core
 							process.StartInfo.ArgumentList.Add("--");
 							process.StartInfo.ArgumentList.Add(filename);
 						}
-						process.StartInfo.WindowStyle = ProcessWindowStyle.Maximized;
 						if (!process.Start())
 						{
 							DebugLog.LogError("Failed to start history tool (is it installed?)");
@@ -541,9 +570,9 @@ namespace GitItGUI.Core
 			try
 			{
 				string path = Path.Combine(repository.repoPath, filePath);
-				if (!File.Exists(path)) return false;
+				if (!File.Exists(path) && !Directory.Exists(path)) return false;
 
-				Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
+				Tools.OpenPath(path);
 				return true;
 			}
 			catch (Exception ex)
@@ -559,14 +588,10 @@ namespace GitItGUI.Core
 			try
 			{
 				string path = Path.Combine(repository.repoPath, filePath);
-				if (!File.Exists(path)) return false;
+				if (!File.Exists(path) && !Directory.Exists(path)) return false;
 
-				if (PlatformInfo.platform == Platforms.Windows)
-				{
-					Process.Start("explorer.exe", "/select,\"" + PlatformInfo.ConvertPathToPlatform(path) + "\"")?.Dispose();
-					return true;
-				}
-				return Tools.OpenFolderLocation(Path.GetDirectoryName(path));
+				Tools.OpenPath(path, reveal: true);
+				return true;
 			}
 			catch (Exception ex)
 			{

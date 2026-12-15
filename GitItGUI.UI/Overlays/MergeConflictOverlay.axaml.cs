@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using GitItGUI.Core;
 using GitItGUI.UI.Screens;
 
 namespace GitItGUI.UI.Overlays
@@ -11,7 +12,7 @@ namespace GitItGUI.UI.Overlays
 		Cancel,
 		UseTheirs,
 		UseOurs,
-		RunMergeTool
+		EditMerge
 	}
 
 	public partial class MergeConflictOverlay : UserControl
@@ -24,12 +25,14 @@ namespace GitItGUI.UI.Overlays
 			InitializeComponent();
 		}
 
-		public void Setup(string filePath, bool isBinaryMode, DoneCallbackMethod doneCallback)
+		public void Setup(MergeDocument document, DoneCallbackMethod doneCallback)
 		{
 			this.doneCallback = doneCallback;
-			filePathLabel.Text = filePath;
-			mergeToolButton.IsVisible = !isBinaryMode;
-			WaitMode(string.IsNullOrEmpty(filePath));
+			filePathLabel.Text = document?.Filename;
+			editButton.IsVisible = document?.CanEdit == true;
+			oursButton.Content = document?.Deleted(true) == true ? "Delete (Yours)" : "Use Yours";
+			theirsButton.Content = document?.Deleted(false) == true ? "Delete (Theirs)" : "Use Theirs";
+			WaitMode(document == null);
 		}
 
 		private void WaitMode(bool isWaiting)
@@ -67,7 +70,7 @@ namespace GitItGUI.UI.Overlays
 		private void openFileMenuItem_Click(object sender, RoutedEventArgs e) => RepoScreen.singleton.repoManager.OpenFile(filePathLabel.Text);
 		private void openFileLocationMenuItem_Click(object sender, RoutedEventArgs e) => RepoScreen.singleton.repoManager.OpenFileLocation(filePathLabel.Text);
 		private void cancelButton_Click(object sender, RoutedEventArgs e) => Complete(MergeConflictOverlayResults.Cancel);
-		private void mergeToolButton_Click(object sender, RoutedEventArgs e) => Complete(MergeConflictOverlayResults.RunMergeTool);
+		private void editButton_Click(object sender, RoutedEventArgs e) => Complete(MergeConflictOverlayResults.EditMerge);
 		private void useTheirsButton_Click(object sender, RoutedEventArgs e) => Complete(MergeConflictOverlayResults.UseTheirs);
 		private void useOursButton_Click(object sender, RoutedEventArgs e) => Complete(MergeConflictOverlayResults.UseOurs);
 	}

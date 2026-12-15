@@ -3,7 +3,6 @@ using GitCommander.System;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -32,8 +31,6 @@ namespace GitItGUI.Core
 		public static XML.AppSettings settings {get; private set;}
 		internal static List<string> defaultGitLFS_Exts;
 
-		public static bool isMergeToolInstalled {get; private set;}
-		public static string mergeToolPath {get; private set;}
 		public static IReadOnlyList<string> repositories {get{return settings.repositories;}}
 
 		public static int MaxRepoHistoryCount = 20;
@@ -67,10 +64,7 @@ namespace GitItGUI.Core
 
 				defaultGitLFS_Exts = new List<string>();
 				defaultGitLFS_Exts.AddRange(lowerCase);
-				for (int i = 0; i != lowerCase.Count; ++i) defaultGitLFS_Exts.Add(lowerCase[i].ToUpper());
-
-				// load
-				LoadMergeDiffTool();
+				for (int i = 0; i != lowerCase.Count; ++i) defaultGitLFS_Exts.Add(lowerCase[i].ToUpperInvariant());
 			}
 			catch (Exception e)
 			{
@@ -80,54 +74,6 @@ namespace GitItGUI.Core
 			}
 
 			return true;
-		}
-
-		public static void SetMergeDiffTool(MergeDiffTools tool)
-		{
-			settings.mergeDiffTool = tool;
-			LoadMergeDiffTool();
-		}
-
-		private static void LoadMergeDiffTool()
-		{
-			if (PlatformInfo.platform == Platforms.Windows)
-			{
-				string programFilesx86, programFilesx64;
-				PlatformInfo.GetWindowsProgramFilesPath(out programFilesx86, out programFilesx64);
-				switch (settings.mergeDiffTool)
-				{
-					case MergeDiffTools.None: mergeToolPath = null; break;
-					case MergeDiffTools.Meld: mergeToolPath = programFilesx86 + "\\Meld\\Meld.exe"; break;
-					case MergeDiffTools.kDiff3: mergeToolPath = programFilesx64 + "\\KDiff3\\kdiff3.exe"; break;
-					case MergeDiffTools.P4Merge: mergeToolPath = programFilesx64 + "\\Perforce\\p4merge.exe"; break;
-					case MergeDiffTools.DiffMerge: mergeToolPath = programFilesx64 + "\\SourceGear\\Common\\\\DiffMerge\\sgdm.exe"; break;
-				}
-			}
-			else
-			{
-				string executable = settings.mergeDiffTool switch
-				{
-					MergeDiffTools.Meld => "meld",
-					MergeDiffTools.kDiff3 => "kdiff3",
-					MergeDiffTools.P4Merge => "p4merge",
-					MergeDiffTools.DiffMerge => "diffmerge",
-					_ => null
-				};
-				mergeToolPath = executable == null ? null : Environment.GetEnvironmentVariable("PATH")?
-					.Split(Path.PathSeparator).Where(Path.IsPathFullyQualified)
-					.Select(dir => Path.Combine(dir, executable)).FirstOrDefault(File.Exists);
-			}
-
-			if (mergeToolPath != null)
-			{
-				isMergeToolInstalled = File.Exists(mergeToolPath);
-				if (!isMergeToolInstalled) DebugLog.LogWarning("Diff/Merge tool not installed: " + mergeToolPath);
-			}
-			else
-			{
-				isMergeToolInstalled = false;
-				DebugLog.LogWarning("Diff/Merge tool set to none. Some app functions will fail.");
-			}
 		}
 
 		public static void RemoveRepoFromHistory(string repoPath)

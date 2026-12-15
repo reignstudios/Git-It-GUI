@@ -1,3 +1,4 @@
+using GitCommander.System;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -57,6 +58,7 @@ namespace GitCommander
 				else StdCallback?.Invoke(line);
 			};
 
+			PlatformInfo.ConfigureUnixTool(info);
 			process.Start();
 			process.BeginErrorReadLine();
 			// Drain both pipes while supplying stdin: filters may write before reading all input.

@@ -1,0 +1,39 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="GitItGUI.UI.Windows.MergeWindow"
+        WindowStartupLocation="CenterOwner" Width="1080" Height="720" MinWidth="740" MinHeight="480">
+	<Window.Styles>
+		<Style Selector="TextBox">
+			<Setter Property="FontFamily" Value="Cascadia Mono,Consolas,Menlo,DejaVu Sans Mono,monospace"/>
+			<Setter Property="FontSize" Value="13"/>
+			<Setter Property="AcceptsReturn" Value="True"/>
+			<Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto"/>
+			<Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
+		</Style>
+	</Window.Styles>
+	<Grid Margin="16" RowDefinitions="Auto,*,Auto,1.4*,Auto" RowSpacing="10">
+		<Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+			<TextBlock x:Name="status" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="16"/>
+			<Button Grid.Column="1" x:Name="previous" Content="Previous" Click="Previous"/>
+			<Button Grid.Column="2" x:Name="next" Content="Next" Click="Next"/>
+		</Grid>
+		<Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="10" RowDefinitions="Auto,*" RowSpacing="6">
+			<TextBlock Text="Yours" FontWeight="SemiBold"/>
+			<TextBlock Text="Theirs" Grid.Column="1" FontWeight="SemiBold"/>
+			<TextBox x:Name="yours" Grid.Row="1" IsReadOnly="True" AutomationProperties.Name="Yours"/>
+			<TextBox x:Name="theirs" Grid.Row="1" Grid.Column="1" IsReadOnly="True" AutomationProperties.Name="Theirs"/>
+		</Grid>
+		<Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
+			<TextBlock Text="Merged result · editable" VerticalAlignment="Center" FontWeight="SemiBold"/>
+			<Button Grid.Column="1" x:Name="useYours" Content="Use yours" Click="Accept"/>
+			<Button Grid.Column="2" x:Name="useTheirs" Content="Use theirs" Click="Accept"/>
+			<Button Grid.Column="3" x:Name="useBoth" Content="Use both" Click="Accept" ToolTip.Tip="Insert yours followed by theirs"/>
+		</Grid>
+		<TextBox Grid.Row="3" x:Name="editor" AcceptsTab="True" AutomationProperties.Name="Merged result"/>
+		<Grid Grid.Row="4" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+			<TextBlock x:Name="hint" VerticalAlignment="Center" TextWrapping="Wrap"/>
+			<Button Grid.Column="1" Content="Cancel" Click="Cancel"/>
+			<Button Grid.Column="2" x:Name="save" Classes="accent" Content="Save and stage" Click="Save"/>
+		</Grid>
+	</Grid>
+</Window>

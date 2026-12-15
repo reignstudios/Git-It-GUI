@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace GitItGUI.Core;
 
@@ -18,6 +19,19 @@ public sealed class RepositoryWorker : IDisposable
 	}
 
 	public void InvokeAsync(Action operation) => queue.Add(operation);
+
+	public Task RunAsync(Action operation) => RunAsync(() => { operation(); return true; });
+
+	public Task<T> RunAsync<T>(Func<T> operation)
+	{
+		var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+		InvokeAsync(() =>
+		{
+			try { completion.SetResult(operation()); }
+			catch (Exception ex) { completion.SetException(ex); }
+		});
+		return completion.Task;
+	}
 
 	private void Run()
 	{

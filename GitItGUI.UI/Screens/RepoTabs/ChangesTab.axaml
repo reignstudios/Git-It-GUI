@@ -130,14 +130,8 @@
                 <Grid RowDefinitions="Auto,*" RowSpacing="6">
                     <Grid ColumnDefinitions="*,Auto">
                         <TextBlock Classes="heading" Text="Changes Preview"/>
-                        <Button Grid.Column="1" Classes="tool" Content="▼" FontSize="11"
-                                ToolTip.Tip="Preview actions" Click="ToolButton_Click">
-                            <Button.ContextMenu>
-                                <ContextMenu Placement="Bottom">
-                                    <MenuItem Header="Preview in diff tool" Click="previewDiffMenuItem_Click"/>
-                                </ContextMenu>
-                            </Button.ContextMenu>
-                        </Button>
+                        <Button x:Name="compareButton" Grid.Column="1" Content="Compare side by side"
+                                ToolTip.Tip="Compare the selected file in a separate window" Click="compareButton_Click"/>
                     </Grid>
                     <ScrollViewer x:Name="previewScroll" Grid.Row="1" HorizontalScrollBarVisibility="Auto"
                                   VerticalScrollBarVisibility="Auto">

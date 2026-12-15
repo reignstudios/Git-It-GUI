@@ -1,0 +1,132 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:GitItGUI.UI.Windows"
+        x:Class="GitItGUI.UI.Windows.DiffWindow" Icon="/Images/AppIcon.ico"
+        Title="Compare files" Width="1140" Height="720" MinWidth="680" MinHeight="340"
+        WindowStartupLocation="CenterOwner">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="AddedInk">#116B33</SolidColorBrush>
+                    <SolidColorBrush x:Key="RemovedInk">#AC2424</SolidColorBrush>
+                    <SolidColorBrush x:Key="AddedFill">#2215A452</SolidColorBrush>
+                    <SolidColorBrush x:Key="RemovedFill">#22E34949</SolidColorBrush>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="AddedInk">#84E6A1</SolidColorBrush>
+                    <SolidColorBrush x:Key="RemovedInk">#FF9999</SolidColorBrush>
+                    <SolidColorBrush x:Key="AddedFill">#3846B873</SolidColorBrush>
+                    <SolidColorBrush x:Key="RemovedFill">#38F06060</SolidColorBrush>
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+
+            <DataTemplate x:Key="Cell" x:DataType="local:DiffCell" x:CompileBindings="True">
+                <Border Classes.added="{Binding Added}" Classes.removed="{Binding Removed}"
+                        Classes.gap="{Binding Gap}" MinHeight="23" Padding="0,2,8,2">
+                    <Grid ColumnDefinitions="62,22,*">
+                        <TextBlock Text="{Binding LineNumber}" HorizontalAlignment="Right" Opacity="0.65"/>
+                        <TextBlock Grid.Column="1" Text="{Binding Marker}" HorizontalAlignment="Center"
+                                   FontWeight="Bold" Classes.added="{Binding Added}" Classes.removed="{Binding Removed}"/>
+                        <StackPanel Grid.Column="2">
+                            <SelectableTextBlock Text="{Binding Text}" TextWrapping="Wrap"/>
+                            <TextBlock Text="No newline at end of file" IsVisible="{Binding MissingNewline}"
+                                       FontStyle="Italic" Opacity="0.75" FontSize="12" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </DataTemplate>
+        </ResourceDictionary>
+    </Window.Resources>
+    <Window.Styles>
+        <Style Selector="Border.gap">
+            <Setter Property="Background" Value="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"/>
+        </Style>
+        <Style Selector="Border.removed">
+            <Setter Property="Background" Value="{DynamicResource RemovedFill}"/>
+        </Style>
+        <Style Selector="Border.added">
+            <Setter Property="Background" Value="{DynamicResource AddedFill}"/>
+        </Style>
+        <Style Selector="TextBlock.removed">
+            <Setter Property="Foreground" Value="{DynamicResource RemovedInk}"/>
+        </Style>
+        <Style Selector="TextBlock.added">
+            <Setter Property="Foreground" Value="{DynamicResource AddedInk}"/>
+        </Style>
+        <Style Selector="TextBlock.heading">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <!-- Preserve the diff colors on selection and mark the navigation target. -->
+        <Style Selector="ListBoxItem">
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Grid Background="Transparent">
+                        <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalContentAlignment="Stretch"/>
+                        <Border Name="outline" IsHitTestVisible="False" BorderThickness="1"/>
+                    </Grid>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="ListBoxItem:pointerover /template/ Border#outline">
+            <Setter Property="BorderBrush" Value="{DynamicResource SystemControlForegroundBaseLowBrush}"/>
+        </Style>
+        <Style Selector="ListBoxItem:selected /template/ Border#outline">
+            <Setter Property="BorderBrush" Value="{DynamicResource SystemControlHighlightAccentBrush}"/>
+        </Style>
+    </Window.Styles>
+
+    <Grid Margin="12" RowDefinitions="Auto,*" RowSpacing="10">
+        <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="8">
+            <TextBlock x:Name="fileLabel" Classes="heading" FontSize="16"/>
+            <TextBlock x:Name="positionLabel" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,6,0"/>
+            <Button x:Name="previous" Grid.Column="2" Content="↑ Previous" IsEnabled="False"
+                    ToolTip.Tip="Previous change (Shift+F7)" Click="PreviousClick"/>
+            <Button x:Name="next" Grid.Column="3" Content="↓ Next" IsEnabled="False"
+                    ToolTip.Tip="Next change (F7)" Click="NextClick"/>
+            <Button Grid.Column="4" Content="Close" IsCancel="True" Click="CloseClick"/>
+        </Grid>
+        <Border Grid.Row="1" BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+                BorderThickness="1" CornerRadius="5" ClipToBounds="True"
+                Background="{DynamicResource SystemControlBackgroundAltHighBrush}">
+            <Grid RowDefinitions="Auto,*">
+                <Border Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
+                        BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="0,0,0,1">
+                    <Grid ColumnDefinitions="*,1,*">
+                        <Grid Margin="12,9" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBlock x:Name="leftLabel" Classes="heading"/>
+                            <TextBlock x:Name="removedLabel" Grid.Column="1" Classes="heading removed"/>
+                        </Grid>
+                        <Border Grid.Column="1" Background="{DynamicResource SystemControlForegroundBaseLowBrush}"/>
+                        <Grid Grid.Column="2" Margin="12,9" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBlock x:Name="rightLabel" Classes="heading"/>
+                            <TextBlock x:Name="addedLabel" Grid.Column="1" Classes="heading added"/>
+                        </Grid>
+                    </Grid>
+                </Border>
+                <!-- One virtualized list keeps both sides aligned, even when only one side wraps. -->
+                <ListBox x:Name="lines" Grid.Row="1" BorderThickness="0" Padding="0" Background="Transparent"
+                         FontFamily="Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace" FontSize="13"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="SelectionChanged">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="local:DiffDisplayRow" x:CompileBindings="True">
+                            <Grid ColumnDefinitions="*,1,*">
+                                <ContentControl Content="{Binding Left}" ContentTemplate="{StaticResource Cell}"
+                                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+                                <Border Grid.Column="1" Background="{DynamicResource SystemControlForegroundBaseLowBrush}"/>
+                                <ContentControl Grid.Column="2" Content="{Binding Right}" ContentTemplate="{StaticResource Cell}"
+                                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock x:Name="message" Grid.Row="1" Text="Comparing files…" Margin="24" TextWrapping="Wrap"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

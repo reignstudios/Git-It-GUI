@@ -33,22 +33,28 @@ public partial class MainWindow : Window
 		startScreen.Init();
 		repoScreen.Init();
 		Title += " v" + VersionInfo.versionType;
+		// Restore the normal size, not desktop coordinates from a previous monitor layout.
 		if (settings.winWidth > 0 && settings.winHeight > 0)
 		{
 			Width = Math.Max(MinWidth, settings.winWidth);
 			Height = Math.Max(MinHeight, settings.winHeight);
-			var position = new PixelPoint(settings.winX, settings.winY);
-			if (Screens.ScreenFromPoint(position) != null)
-			{
-				WindowStartupLocation = WindowStartupLocation.Manual;
-				Position = position;
-			}
-			if (settings.winMaximized) WindowState = WindowState.Maximized;
 		}
+		if (Screens.Primary is { } screen)
+		{
+			Width = Math.Min(Width, screen.WorkingArea.Width / screen.Scaling);
+			Height = Math.Min(Height, screen.WorkingArea.Height / screen.Scaling);
+		}
+		if (settings.winMaximized) WindowState = WindowState.Maximized;
+		PropertyChanged += (_, e) =>
+		{
+			if (e.Property == WindowStateProperty && WindowState is WindowState.Normal or WindowState.Maximized)
+				settings.winMaximized = WindowState == WindowState.Maximized;
+		};
 
 		Activated += (_, _) =>
 		{
-			if (screens.IsEnabled && repoScreen.IsVisible && settings.autoRefreshChanges)
+			if (screens.IsEnabled && repoScreen.IsVisible && settings.autoRefreshChanges &&
+				repoScreen.repoManager.HasPendingFileChanges)
 				repoScreen.QuickRefresh();
 		};
 		Opened += async (_, _) => OnValidated(await Task.Run(AppManager.ValidateSystem));
@@ -105,12 +111,9 @@ public partial class MainWindow : Window
 			var settings = AppManager.settings;
 			if (WindowState == WindowState.Normal)
 			{
-				settings.winX = Position.X;
-				settings.winY = Position.Y;
 				settings.winWidth = (int)ClientSize.Width;
 				settings.winHeight = (int)ClientSize.Height;
 			}
-			settings.winMaximized = WindowState == WindowState.Maximized;
 			if (settingsScreen.IsVisible) settingsScreen.Apply();
 			repoScreen.Dispose();
 			AppManager.SaveSettings();
@@ -147,10 +150,10 @@ public partial class MainWindow : Window
 		messageOverlay.IsVisible = true;
 	});
 
-	public void ShowMergingOverlay(string filePath = null, bool isBinaryMode = false,
+	public void ShowMergingOverlay(MergeDocument document = null,
 		MergeConflictOverlay.DoneCallbackMethod doneCallback = null) => OnUI(() =>
 	{
-		mergingOverlay.Setup(filePath, isBinaryMode, doneCallback);
+		mergingOverlay.Setup(document, doneCallback);
 		mergingOverlay.IsVisible = true;
 	});
 

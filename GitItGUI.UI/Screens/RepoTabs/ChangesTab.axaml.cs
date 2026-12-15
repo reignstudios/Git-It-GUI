@@ -11,6 +11,7 @@ using GitCommander;
 using GitItGUI.Core;
 using GitItGUI.UI.Images;
 using GitItGUI.UI.Overlays;
+using GitItGUI.UI.Windows;
 using ImageMagick;
 using System;
 using System.Collections.Generic;
@@ -37,9 +38,6 @@ namespace GitItGUI.UI.Screens.RepoTabs
 
 		public void Init()
 		{
-			Repo.AskUserToResolveConflictedFileCallback += AskToResolveConflict;
-			Repo.AskUserIfTheyAcceptMergedFileCallback += AskToAcceptMerge;
-
 			var settings = AppManager.settings;
 			if (settings.changesPanelHL > 0) changesGrid.ColumnDefinitions[0].Width = new GridLength(settings.changesPanelHL, GridUnitType.Star);
 			if (settings.changesPanelHR > 0) changesGrid.ColumnDefinitions[2].Width = new GridLength(settings.changesPanelHR, GridUnitType.Star);
@@ -109,6 +107,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 
 			if (file.HasState(FileStates.Conflicted))
 				AddCommand("Resolve file", () => ResolveConflicts(file));
+			AddCommand("Compare side by side", () => Compare(file, staged));
 			if (!file.HasState(FileStates.NewInIndex | FileStates.NewInWorkdir))
 				AddCommand("History", () => HistoryTab.singleton.OpenHistory(file.filename));
 			AddCommand("Open file", () => Repo.OpenFile(file.filename));
@@ -248,48 +247,45 @@ namespace GitItGUI.UI.Screens.RepoTabs
 			else ResolveConflicts();
 		}
 
-		private static void ResolveConflicts(FileState file = null)
+		private static async void ResolveConflicts(FileState file = null)
 		{
-			MainWindow.singleton.ShowMergingOverlay();
-			Repo.dispatcher.InvokeAsync(() =>
+			var window = MainWindow.singleton;
+			window.ShowMergingOverlay();
+			bool refresh = false;
+			try
 			{
-				try
+				var files = file == null ? Repo.GetFileStates().Where(f => f.HasState(FileStates.Conflicted)) : [file];
+				foreach (var conflict in files)
 				{
-					if (file == null)
+					var document = await Repo.dispatcher.RunAsync(() => new MergeDocument(Repo.repository, conflict));
+					var reply = new TaskCompletionSource<MergeConflictOverlayResults>(TaskCreationOptions.RunContinuationsAsynchronously);
+					window.ShowMergingOverlay(document, answer => reply.TrySetResult(answer));
+					var choice = await reply.Task;
+					if (choice == MergeConflictOverlayResults.Cancel) break;
+					if (choice == MergeConflictOverlayResults.EditMerge)
 					{
-						if (!Repo.ResolveAllConflicts()) Error("Failed to resolve all conflicts");
+						var dialog = new MergeWindow(document, result =>
+						{
+							refresh = true;
+							return Repo.dispatcher.RunAsync(() => document.SaveAndStage(Repo.repository, result));
+						});
+						if (!await dialog.ShowDialog<bool>(window)) break;
+						continue;
 					}
-					else if (!Repo.ResolveConflict(file)) Error("Failed to resolve conflict");
+					refresh = true;
+					await Repo.dispatcher.RunAsync(() =>
+						document.AcceptSide(Repo.repository, choice == MergeConflictOverlayResults.UseOurs));
 				}
-				finally { Dispatcher.UIThread.Post(MainWindow.singleton.HideMergingOverlay); }
-			});
-		}
-
-		// RepoManager needs a synchronous answer on its worker thread. Only the worker waits.
-		private static bool AskToResolveConflict(FileState file, bool binary, out MergeFileResults result)
-		{
-			var reply = new TaskCompletionSource<MergeConflictOverlayResults>();
-			Dispatcher.UIThread.Post(() => MainWindow.singleton.ShowMergingOverlay(file.filename, binary,
-				answer => reply.TrySetResult(answer)));
-			result = reply.Task.GetAwaiter().GetResult() switch
+			}
+			catch (Exception ex)
 			{
-				MergeConflictOverlayResults.UseTheirs => MergeFileResults.UseTheirs,
-				MergeConflictOverlayResults.UseOurs => MergeFileResults.KeepMine,
-				MergeConflictOverlayResults.RunMergeTool => MergeFileResults.RunMergeTool,
-				_ => MergeFileResults.Cancel
-			};
-			return result != MergeFileResults.Cancel;
-		}
-
-		private static bool AskToAcceptMerge(FileState file, out MergeFileAcceptedResults result)
-		{
-			var reply = new TaskCompletionSource<MessageOverlayResults>();
-			Dispatcher.UIThread.Post(() => MainWindow.singleton.ShowMessageOverlay("Accept Changes?",
-				"No changes detected.\nDo you want to stage the file as is: " + file.filename,
-				MessageOverlayTypes.YesNo, answer => reply.TrySetResult(answer)));
-			bool accepted = reply.Task.GetAwaiter().GetResult() == MessageOverlayResults.Ok;
-			result = accepted ? MergeFileAcceptedResults.Yes : MergeFileAcceptedResults.No;
-			return accepted;
+				window.ShowMessageOverlay("Could not resolve conflict", ex.Message);
+			}
+			finally
+			{
+				if (refresh) RepoScreen.singleton.Refresh();
+				window.HideMergingOverlay();
+			}
 		}
 
 		private void ChangesSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -407,6 +403,11 @@ namespace GitItGUI.UI.Screens.RepoTabs
 			try
 			{
 				stream.Position = 0;
+				// Magick.NET no longer ships Intel macOS binaries. Avalonia can decode
+				// common raster formats directly there, including under Rosetta.
+				if (OperatingSystem.IsMacOS() && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture ==
+					System.Runtime.InteropServices.Architecture.X64)
+					return new Bitmap(stream);
 				var format = extension switch
 				{
 					".tga" => MagickFormat.Tga,
@@ -462,7 +463,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 			});
 		}
 
-		private void previewDiffMenuItem_Click(object sender, RoutedEventArgs e)
+		private void compareButton_Click(object sender, RoutedEventArgs e)
 		{
 			var file = (stagedChangesListBox.SelectedItem ?? unstagedChangesListBox.SelectedItem) as FileState;
 			if (file == null)
@@ -470,18 +471,24 @@ namespace GitItGUI.UI.Screens.RepoTabs
 				MainWindow.singleton.ShowMessageOverlay("Alert", "No file selected to preview");
 				return;
 			}
-			if (file.HasState(FileStates.NewInIndex | FileStates.NewInWorkdir))
-			{
-				MainWindow.singleton.ShowMessageOverlay("Note", "File has no history.");
-				return;
-			}
+			Compare(file, stagedChangesListBox.SelectedItem != null);
+		}
 
-			MainWindow.singleton.ShowWaitingOverlay();
-			Repo.dispatcher.InvokeAsync(() =>
+		private static async void Compare(FileState file, bool staged)
+		{
+			var window = MainWindow.singleton;
+			window.ShowWaitingOverlay();
+			try
 			{
-				try { if (!Repo.OpenDiffTool(file)) Error("Failed to show diff"); }
-				finally { Dispatcher.UIThread.Post(MainWindow.singleton.HideWaitingOverlay); }
-			});
+				var pair = await Repo.dispatcher.RunAsync(() => FileComparison.Read(Repo.repository, file, staged));
+				window.HideWaitingOverlay();
+				await new DiffWindow(file.filename, pair.LeftTitle, pair.LeftText, pair.RightTitle, pair.RightText).ShowDialog(window);
+			}
+			catch (Exception ex)
+			{
+				window.HideWaitingOverlay();
+				window.ShowMessageOverlay("Cannot compare file", ex.Message);
+			}
 		}
 
 		private void quickRefreshButton_Click(object sender, RoutedEventArgs e) => RepoScreen.singleton.QuickRefresh();

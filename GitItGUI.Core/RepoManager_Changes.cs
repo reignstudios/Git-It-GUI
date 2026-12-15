@@ -1,29 +1,12 @@
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
 using GitCommander;
 using System.Collections.Generic;
 using System.Text;
 
 namespace GitItGUI.Core
 {
-	public enum MergeFileResults
-	{
-		Error,
-		Cancel,
-		UseTheirs,
-		KeepMine,
-		RunMergeTool
-	}
-
-	public enum MergeFileAcceptedResults
-	{
-		Yes,
-		No
-	}
-
 	public enum SyncMergeResults
 	{
 		Succeeded,
@@ -68,14 +51,7 @@ namespace GitItGUI.Core
 
 	public partial class RepoManager
 	{
-		public delegate bool AskUserToResolveConflictedFileCallbackMethod(FileState fileState, bool isBinaryFile, out MergeFileResults result);
-		public event AskUserToResolveConflictedFileCallbackMethod AskUserToResolveConflictedFileCallback;
-
-		public delegate bool AskUserIfTheyAcceptMergedFileCallbackMethod(FileState fileState, out MergeFileAcceptedResults result);
-		public event AskUserIfTheyAcceptMergedFileCallbackMethod AskUserIfTheyAcceptMergedFileCallback;
-
-		// Publish complete snapshots. The UI must be able to read the last one while
-		// the repository worker is waiting for a conflict dialog to return.
+		// Publish complete snapshots for the UI without blocking on the worker.
 		private volatile FileState[] fileStates = [];
 		private bool isSyncMode;
 
@@ -83,8 +59,14 @@ namespace GitItGUI.Core
 		{
 			try
 			{
-				FileState[] states;
-				if (!repository.GetFileStates(out states, AppManager.settings.showLFSTags)) throw new Exception(repository.lastError);
+				if (watcher?.NeedsRestart == true)
+				{
+					StopWatching();
+					StartWatching();
+				}
+				// Clear before scanning so a concurrent notification survives for the next activation.
+				watcher?.Reset();
+				if (!repository.GetFileStates(out var states, AppManager.settings.showLFSTags)) throw new Exception(repository.lastError);
 				fileStates = states;
 				return true;
 			}
@@ -98,30 +80,6 @@ namespace GitItGUI.Core
 		public FileState[] GetFileStates() => (FileState[])fileStates.Clone();
 		public bool FilesAreStaged() => fileStates.Any(file => file.IsStaged());
 		public bool FilesAreUnstaged() => fileStates.Any(file => file.IsUnstaged());
-
-		private bool SaveOriginalFile(string filename, out string savedFilename)
-		{
-			// save data to file
-			if (!repository.SaveOriginalFile(filename, out savedFilename)) return false;
-			string fullPathOrig = Path.Combine(repository.repoPath, savedFilename);
-			
-			// check for lfs ptr
-			string ptr = null;
-			using (var stream = new FileStream(fullPathOrig, FileMode.Open, FileAccess.Read, FileShare.None))
-			using (var reader = new StreamReader(stream))
-			{
-				if (!Tools.IsGitLFSPtr(reader, out ptr)) ptr = null;
-			}
-
-			// smudge lfs ptr (aka convert ptr to data)
-			if (ptr != null && !repository.lfs.SmudgeFile(ptr, savedFilename))
-			{
-				DebugLog.LogError("Failed to smudge file: " + filename);
-				return false;
-			}
-					
-			return true;
-		}
 
 		private bool SmudgeFile(string filename, StreamReader reader)
 		{
@@ -780,192 +738,6 @@ namespace GitItGUI.Core
 			}
 		}
 
-		public bool ResolveAllConflicts()
-		{
-			lock (this)
-			{
-				foreach (var fileState in fileStates)
-				{
-					if (fileState.HasState(FileStates.Conflicted) && !ResolveConflict(fileState, false))
-					{
-						DebugLog.LogError("Resolve conflict failed (aborting pending)");
-						Refresh();
-						return false;
-					}
-				}
-
-				Refresh();
-				return true;
-			}
-		}
-		
-		public bool ResolveConflict(FileState file, bool refresh = true)
-		{
-			lock (this)
-			{
-				if (!file.HasState(FileStates.Conflicted) || file.isSubmodule) return false;
-				string ours = null, theirs = null, mergeBase = null;
-				try
-				{
-					string path = file.filename;
-					if (file.conflictType == FileConflictTypes.DeletedByBoth)
-						return repository.RemoveFile(path);
-
-					// Only a both-modified text conflict has all three stages for a merge tool.
-					bool chooseSide = file.conflictType != FileConflictTypes.Changes;
-					if (!chooseSide)
-					{
-						if (!repository.SaveConflictedFile(path, FileConflictSources.Ours, out ours) ||
-							!repository.SaveConflictedFile(path, FileConflictSources.Theirs, out theirs))
-							throw new IOException(repository.lastError);
-						chooseSide = Tools.IsBinaryFileData(ours) || Tools.IsBinaryFileData(theirs);
-					}
-					if (AskUserToResolveConflictedFileCallback == null ||
-						!AskUserToResolveConflictedFileCallback(file, chooseSide, out var choice)) return false;
-
-					switch (choice)
-					{
-						case MergeFileResults.KeepMine:
-							if (file.conflictType is FileConflictTypes.DeletedByUs or FileConflictTypes.AddedByThem)
-								return repository.RemoveFile(path);
-							if (!repository.CheckoutConflictedFile(path, FileConflictSources.Ours)) return false;
-							break;
-						case MergeFileResults.UseTheirs:
-							if (file.conflictType is FileConflictTypes.DeletedByThem or FileConflictTypes.AddedByUs)
-								return repository.RemoveFile(path);
-							if (!repository.CheckoutConflictedFile(path, FileConflictSources.Theirs)) return false;
-							break;
-						case MergeFileResults.RunMergeTool when !chooseSide:
-							// Stage 1 is the common ancestor; removing markers would concatenate both sides.
-							if (!repository.SaveConflictedFile(path, FileConflictSources.Base, out mergeBase))
-								throw new IOException(repository.lastError);
-							if (!RunMergeTool(file, ours, mergeBase, theirs)) return false;
-							break;
-						default:
-							return false;
-					}
-					return repository.Stage(path);
-				}
-				catch (Exception ex)
-				{
-					DebugLog.LogError("Failed to resolve file: " + ex.Message);
-					return false;
-				}
-				finally
-				{
-					foreach (var temp in new[] { ours, theirs, mergeBase })
-						if (temp != null) File.Delete(temp);
-					if (refresh) Refresh();
-				}
-			}
-		}
-
-		private bool RunMergeTool(FileState file, string ours, string mergeBase, string theirs)
-		{
-			if (!AppManager.isMergeToolInstalled) throw new InvalidOperationException("No merge tool installed.");
-			static byte[] Hash(string path)
-			{
-				using var stream = File.OpenRead(path);
-				return SHA256.HashData(stream);
-			}
-			var initial = Hash(mergeBase);
-			var info = new ProcessStartInfo(AppManager.mergeToolPath);
-			string[] args = AppManager.settings.mergeDiffTool switch
-			{
-				MergeDiffTools.P4Merge => [mergeBase, ours, theirs, mergeBase],
-				MergeDiffTools.kDiff3 => [mergeBase, ours, theirs, "-o", mergeBase],
-				_ => [ours, mergeBase, theirs]
-			};
-			foreach (string arg in args) info.ArgumentList.Add(arg);
-			using var process = Process.Start(info);
-			process.WaitForExit();
-			if (process.ExitCode != 0) return false;
-			if (initial.SequenceEqual(Hash(mergeBase)))
-			{
-				return AskUserIfTheyAcceptMergedFileCallback != null &&
-					AskUserIfTheyAcceptMergedFileCallback(file, out var answer) && answer == MergeFileAcceptedResults.Yes;
-			}
-			File.Copy(mergeBase, Path.Combine(repository.repoPath, file.filename), true);
-			return true;
-		}
-
-		public bool OpenDiffTool(FileState fileState)
-		{
-			// validate diff/merge tool installed
-			if (string.IsNullOrEmpty(AppManager.mergeToolPath))
-			{
-				DebugLog.LogError("Diff/Merge tool not selected in app settings. OpenDiffTool failed");
-				return false;
-			}
-
-			lock (this)
-			{
-				string fullPath = Path.Combine(repository.repoPath, fileState.filename);
-				string fullPathOurs = null, fullPathTheirs = null, fullPathOrig = null;
-				void DeleteTempDiffFiles()
-				{
-					if (File.Exists(fullPathOurs)) File.Delete(fullPathOurs);
-					if (File.Exists(fullPathTheirs)) File.Delete(fullPathTheirs);
-					if (File.Exists(fullPathOrig)) File.Delete(fullPathOrig);
-				}
-
-				try
-				{
-					// validate state
-					if ((!fileState.HasState(FileStates.ModifiedInIndex) && !fileState.HasState(FileStates.ModifiedInWorkdir)) && !fileState.HasState(FileStates.Conflicted))
-					{
-						DebugLog.LogError("This file is not modified/conflicted");
-						return false;
-					}
-
-					// get info and save orig file
-					pauseGitCommanderStdWrites = true;
-					if (fileState.HasState(FileStates.Conflicted))
-					{
-						if (!repository.SaveConflictedFile(fileState.filename, FileConflictSources.Ours, out fullPathOurs)) throw new Exception(repository.lastError);
-						if (!repository.SaveConflictedFile(fileState.filename, FileConflictSources.Theirs, out fullPathTheirs)) throw new Exception(repository.lastError);
-						fullPathOurs = Path.Combine(repository.repoPath, fullPathOurs);
-						fullPathTheirs = Path.Combine(repository.repoPath, fullPathTheirs);
-					}
-					else
-					{
-						if (!SaveOriginalFile(fileState.filename, out fullPathOrig)) throw new Exception(repository.lastError);
-						fullPathOrig = Path.Combine(repository.repoPath, fullPathOrig);
-					}
-					pauseGitCommanderStdWrites = false;
-
-					// run diff/merge tool
-					using (var process = new Process())
-					{
-						process.StartInfo.FileName = AppManager.mergeToolPath;
-						bool conflict = fileState.HasState(FileStates.Conflicted);
-						process.StartInfo.ArgumentList.Add(conflict ? fullPathTheirs : fullPathOrig);
-						process.StartInfo.ArgumentList.Add(conflict ? fullPathOurs : fullPath);
-						process.StartInfo.WindowStyle = ProcessWindowStyle.Maximized;
-						if (!process.Start())
-						{
-							DebugLog.LogError("Failed to start Diff tool (is it installed?)");
-							DeleteTempDiffFiles();
-							return false;
-						}
-
-						process.WaitForExit();
-					}
-				}
-				catch (Exception e)
-				{
-					pauseGitCommanderStdWrites = false;
-					DebugLog.LogError("Failed to start Diff tool: " + e.Message);
-					DeleteTempDiffFiles();
-					return false;
-				}
-
-				// finish
-				DeleteTempDiffFiles();
-				return true;
-			}
-		}
-
 		public bool SaveCommitMessage(string message)
 		{
 			lock (this)
@@ -1006,7 +778,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Failed to start Diff tool: " + e.Message);
+					DebugLog.LogError("Failed to load commit message: " + e.Message);
 					message = null;
 					return false;
 				}

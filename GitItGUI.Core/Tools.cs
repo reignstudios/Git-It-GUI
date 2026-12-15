@@ -112,18 +112,46 @@ namespace GitItGUI.Core
 			return IsGitLFSPtr(ptr);
 		}
 
+		internal static ProcessStartInfo OpenPathInfo(Platforms platform, string path, bool reveal)
+		{
+			path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+			if (platform == Platforms.Windows)
+			{
+				if (reveal) return new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"");
+				return new ProcessStartInfo(path) { UseShellExecute = true };
+			}
+
+			// Use the desktop opener even for executable files. xdg-open has no
+			// equivalent of Finder's reveal, so show the containing directory.
+			var info = new ProcessStartInfo(platform == Platforms.Mac ? "/usr/bin/open" : "xdg-open");
+			if (reveal)
+			{
+				if (platform == Platforms.Mac) info.ArgumentList.Add("-R");
+				else path = Path.GetDirectoryName(path) ?? path;
+			}
+			info.ArgumentList.Add(path);
+			return info;
+		}
+
+		internal static void OpenPath(string path, bool reveal = false)
+		{
+			var info = OpenPathInfo(PlatformInfo.platform, path, reveal);
+			if (PlatformInfo.platform == Platforms.Linux) PlatformInfo.ConfigureUnixTool(info);
+			Process.Start(info)?.Dispose();
+		}
+
 		public static bool OpenFolderLocation(string folderPath)
 		{
 			try
 			{
 				if (!Directory.Exists(folderPath)) return false;
 
-				Process.Start(new ProcessStartInfo(PlatformInfo.ConvertPathToPlatform(folderPath)) { UseShellExecute = true })?.Dispose();
+				OpenPath(folderPath);
 				return true;
 			}
 			catch (Exception ex)
 			{
-				DebugLog.LogError("Failed to open file: " + ex.Message);
+				DebugLog.LogError("Failed to open folder: " + ex.Message);
 			}
 
 			return false;
