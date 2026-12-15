@@ -1,0 +1,114 @@
+name: Desktop builds
+
+on:
+  push:
+    branches: [dev, main, master]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+
+jobs:
+  build:
+    name: ${{ matrix.rid }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, rid: win-x64 }
+          - { os: windows-2025, rid: win-arm64 }
+          - { os: ubuntu-24.04, rid: linux-x64 }
+          - { os: ubuntu-24.04-arm, rid: linux-arm64 }
+          - { os: macos-15, rid: osx-arm64 }
+          - { os: macos-15-intel, rid: osx-x64 }
+    env:
+      RID: ${{ matrix.rid }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          lfs: true
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Select build version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+            version=${GITHUB_REF_NAME#v}
+          else
+            version=$(dotnet msbuild GitCommander/GitCommander.csproj -getProperty:VersionPrefix -nologo | tr -d '\r')
+          fi
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+          git --version
+          git lfs version
+      - name: Build and test on the host OS
+        if: matrix.rid != 'win-arm64'
+        shell: bash
+        run: |
+          dotnet build GitItGUI.sln -c Release -p:Version="$APP_VERSION"
+          dotnet test GitItGUI.sln -c Release --no-build
+          dotnet run --project GitItGUI.Smoke -c Release -p:Version="$APP_VERSION"
+      - name: Publish self-contained desktop app
+        shell: bash
+        run: dotnet publish GitItGUI.UI -c Release -r "$RID" --self-contained true -p:Version="$APP_VERSION"
+      - name: Create Windows installer and portable ZIP
+        if: runner.os == 'Windows' && github.event_name != 'pull_request'
+        shell: pwsh
+        run: ./packaging/windows.ps1 -Rid $env:RID -Version $env:APP_VERSION
+      - name: Create Linux AppImage
+        if: runner.os == 'Linux' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash packaging/linux.sh "$RID" "$APP_VERSION"
+      - name: Create macOS application and disk image
+        if: runner.os == 'macOS' && github.event_name != 'pull_request'
+        run: bash packaging/macos.sh "$RID" "$APP_VERSION"
+      - uses: actions/upload-artifact@v6
+        if: github.event_name != 'pull_request'
+        with:
+          name: desktop-${{ matrix.rid }}
+          path: artifacts/Git-It-GUI-*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  release:
+    name: Publish tagged release
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: dist
+      - name: Verify all eight files and publish checksums
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          name="Git-It-GUI-${GITHUB_REF_NAME#v}"
+          files=("$name"-win-{x64,arm64}.{exe,zip} "$name"-linux-{x64,arm64}.AppImage "$name"-osx-{x64,arm64}.dmg)
+          sha256sum "${files[@]}" > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Git-It-GUI $GITHUB_REF_NAME" --generate-notes "${files[@]}" SHA256SUMS

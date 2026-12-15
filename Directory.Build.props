@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <!-- Tagged builds override Version on the MSBuild command line. -->
+    <VersionPrefix>1.0.10</VersionPrefix>
+    <Company>Reign Studios</Company>
+  </PropertyGroup>
+</Project>

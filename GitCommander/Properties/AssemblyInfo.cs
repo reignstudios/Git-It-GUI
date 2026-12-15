@@ -1,16 +1,11 @@
-﻿using System.Reflection;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 // General Information about an assembly is controlled through the following 
 // set of attributes. Change these attribute values to modify the information
 // associated with an assembly.
-[assembly: AssemblyTitle("GitCommander")]
 [assembly: InternalsVisibleTo("GitCommander.Tests")]
-[assembly: AssemblyDescription("")]
-[assembly: AssemblyConfiguration("")]
-[assembly: AssemblyCompany("")]
-[assembly: AssemblyProduct("GitCommander")]
 [assembly: AssemblyCopyright("Copyright ©  2017")]
 [assembly: AssemblyTrademark("")]
 [assembly: AssemblyCulture("")]
@@ -23,26 +18,12 @@ using System.Runtime.InteropServices;
 // The following GUID is for the ID of the typelib if this project is exposed to COM
 [assembly: Guid("b27247a7-fb34-41c9-ba20-22c758460d6e")]
 
-// Version information for an assembly consists of the following four values:
-//
-//      Major Version
-//      Minor Version 
-//      Build Number
-//      Revision
-//
-// You can specify all the values or you can default the Build and Revision Numbers 
-// by using the '*' as shown below:
-// [assembly: AssemblyVersion("1.0.*")]
-[assembly: AssemblyVersion(VersionInfo.version)]
-[assembly: AssemblyFileVersion(VersionInfo.version)]
-
 public static class VersionInfo
 {
-	public const string version = "1.0.10";
-
-	#if DEBUG
-	public const string versionType = version + "d";
-	#else
-	public const string versionType = version + "r";
-	#endif
+	public static readonly string version = typeof(VersionInfo).Assembly.GetName().Version.ToString(3);
+#if DEBUG
+	public static readonly string versionType = version + "d";
+#else
+	public static readonly string versionType = version + "r";
+#endif
 }
