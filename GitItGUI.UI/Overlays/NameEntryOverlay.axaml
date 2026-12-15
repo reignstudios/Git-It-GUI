@@ -1,0 +1,22 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="GitItGUI.UI.Overlays.NameEntryOverlay"
+             Background="#80000000" KeyboardNavigation.TabNavigation="Cycle">
+	<Border MaxWidth="420" VerticalAlignment="Center" Margin="16" Padding="20"
+	        Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
+	        BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="1" CornerRadius="8">
+		<StackPanel Spacing="16">
+			<TextBlock Text="Enter Name" FontSize="20" FontWeight="SemiBold"/>
+			<TextBox x:Name="nameTextBox" AutomationProperties.Name="Name"/>
+			<StackPanel x:Name="remotePanel" Spacing="4" IsVisible="False">
+				<TextBlock Text="Remote tracking"/>
+				<ComboBox x:Name="remoteComboBox" HorizontalAlignment="Stretch" AutomationProperties.Name="Remote tracking"
+				          ToolTip.Tip="Select a remote to push this branch upstream automatically"/>
+			</StackPanel>
+			<StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+				<Button Content="Cancel" MinWidth="88" HorizontalContentAlignment="Center" Click="cancelButton_Click"/>
+				<Button Content="OK" Classes="accent" MinWidth="88" HorizontalContentAlignment="Center" Click="okButton_Click"/>
+			</StackPanel>
+		</StackPanel>
+	</Border>
+</UserControl>

@@ -1,0 +1,37 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="GitItGUI.UI.Screens.CreateScreen">
+	<ScrollViewer>
+		<StackPanel Margin="20" MaxWidth="560" Spacing="16">
+			<TextBlock Text="Create repository" FontSize="24" FontWeight="SemiBold"/>
+			<Border Padding="16" CornerRadius="8" BorderThickness="1"
+			        Background="{DynamicResource SystemControlBackgroundAltMediumBrush}"
+			        BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+				<StackPanel Spacing="16">
+					<StackPanel Spacing="6">
+						<TextBlock Text="Repository path" FontWeight="SemiBold"/>
+						<Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+							<TextBox x:Name="repoPathTextBox" PlaceholderText="Enter or select a folder"
+							         AutomationProperties.Name="Repository path"/>
+							<Button x:Name="selectPathButton" Grid.Column="1" Content="Browse…"
+							        Click="selectPathButton_Click"/>
+						</Grid>
+					</StackPanel>
+					<StackPanel Spacing="4">
+						<CheckBox x:Name="enableLFSCheckBox" Content="Enable Git Large File Storage (LFS)"
+						          ToolTip.Tip="Initialize Git LFS for this repository"/>
+						<CheckBox x:Name="lfsDefaultsCheckBox" Margin="28,0,0,0" Content="Track default binary file types"
+						          ToolTip.Tip="Add the Git-It-GUI default file extensions to LFS"
+						          IsEnabled="{Binding #enableLFSCheckBox.IsChecked}"/>
+					</StackPanel>
+				</StackPanel>
+			</Border>
+			<StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+				<Button x:Name="cancelButton" Content="Cancel" MinWidth="88" HorizontalContentAlignment="Center"
+				        IsCancel="True" Click="cancelButton_Click"/>
+				<Button x:Name="createButton" Content="Create" MinWidth="88" HorizontalContentAlignment="Center"
+				        Classes="accent" IsDefault="True" Click="createButton_Click"/>
+			</StackPanel>
+		</StackPanel>
+	</ScrollViewer>
+</UserControl>

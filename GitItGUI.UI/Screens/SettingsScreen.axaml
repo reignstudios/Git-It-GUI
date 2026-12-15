@@ -1,0 +1,34 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="GitItGUI.UI.Screens.SettingsScreen">
+	<ScrollViewer>
+		<StackPanel Margin="20" MaxWidth="560" Spacing="16">
+			<TextBlock Text="Settings" FontSize="24" FontWeight="SemiBold"/>
+			<Border Padding="16" CornerRadius="8" BorderThickness="1"
+			        Background="{DynamicResource SystemControlBackgroundAltMediumBrush}"
+			        BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+				<Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" RowSpacing="16" ColumnSpacing="16">
+					<TextBlock Text="Theme" FontWeight="SemiBold" VerticalAlignment="Center"/>
+					<ComboBox x:Name="themeComboBox" Grid.Column="1" HorizontalAlignment="Stretch"
+					          AutomationProperties.Name="Theme" SelectionChanged="themeComboBox_SelectionChanged"/>
+					<TextBlock Grid.Row="1" Text="Merge / diff tool" FontWeight="SemiBold" VerticalAlignment="Center"/>
+					<ComboBox x:Name="mergeDiffToolComboBox" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch"
+					          AutomationProperties.Name="Merge or diff tool"/>
+				</Grid>
+			</Border>
+			<Border Padding="16" CornerRadius="8" BorderThickness="1"
+			        Background="{DynamicResource SystemControlBackgroundAltMediumBrush}"
+			        BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+				<StackPanel Spacing="8">
+					<TextBlock Text="Changes" FontWeight="SemiBold"/>
+					<CheckBox x:Name="showLSFTagsCheckBox" Content="Show LFS tags"
+					          ToolTip.Tip="Show the [LFS] tag on LFS files in the Changes tab"/>
+					<CheckBox x:Name="autoRefreshCheckBox" Content="Refresh changes when the window regains focus"/>
+				</StackPanel>
+			</Border>
+			<Button x:Name="doneButton" Classes="accent" Content="Done" MinWidth="88"
+			        HorizontalAlignment="Right" HorizontalContentAlignment="Center"
+			        ToolTip.Tip="Apply settings and return to the start screen" Click="doneButton_Click"/>
+		</StackPanel>
+	</ScrollViewer>
+</UserControl>

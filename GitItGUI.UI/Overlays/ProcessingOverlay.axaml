@@ -1,0 +1,30 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="GitItGUI.UI.Overlays.ProcessingOverlay"
+             Background="#80000000" KeyboardNavigation.TabNavigation="Cycle">
+	<UserControl.Styles>
+		<Style Selector="Image#spinnerImage">
+			<Style.Animations>
+				<Animation Duration="0:0:6" IterationCount="Infinite">
+					<KeyFrame Cue="0%">
+						<Setter Property="RotateTransform.Angle" Value="0"/>
+					</KeyFrame>
+					<KeyFrame Cue="100%">
+						<Setter Property="RotateTransform.Angle" Value="360"/>
+					</KeyFrame>
+				</Animation>
+			</Style.Animations>
+		</Style>
+	</UserControl.Styles>
+	<Border MaxWidth="560" VerticalAlignment="Center" Margin="16" Padding="20"
+	        Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
+	        BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="1" CornerRadius="8">
+		<StackPanel Spacing="16">
+			<TextBlock Text="Processing…" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+			<Image x:Name="spinnerImage" Source="avares://GitItGUI.UI/Images/Processing.png"
+			       Width="72" Height="72" HorizontalAlignment="Center" RenderTransformOrigin="50%,50%"/>
+			<TextBox x:Name="statusTextBox" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="156"
+			         AutomationProperties.Name="Terminal output"/>
+		</StackPanel>
+	</Border>
+</UserControl>

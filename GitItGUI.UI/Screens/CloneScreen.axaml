@@ -1,0 +1,35 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="GitItGUI.UI.Screens.CloneScreen">
+	<ScrollViewer>
+		<StackPanel Margin="20" MaxWidth="560" Spacing="16">
+			<TextBlock Text="Clone repository" FontSize="24" FontWeight="SemiBold"/>
+			<Border Padding="16" CornerRadius="8" BorderThickness="1"
+			        Background="{DynamicResource SystemControlBackgroundAltMediumBrush}"
+			        BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+				<StackPanel Spacing="16">
+					<StackPanel Spacing="6">
+						<TextBlock Text="Repository URL" FontWeight="SemiBold"/>
+						<TextBox x:Name="repoUrlTextBox" PlaceholderText="https://example.com/owner/repo.git"
+						         AutomationProperties.Name="Repository URL"/>
+					</StackPanel>
+					<StackPanel Spacing="6">
+						<TextBlock Text="Clone path" FontWeight="SemiBold"/>
+						<Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+							<TextBox x:Name="clonePathTextBox" PlaceholderText="Enter or select a folder"
+							         AutomationProperties.Name="Clone path"/>
+							<Button x:Name="selectPathButton" Grid.Column="1" Content="Browse…"
+							        Click="selectPathButton_Click"/>
+						</Grid>
+					</StackPanel>
+				</StackPanel>
+			</Border>
+			<StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+				<Button x:Name="cancelButton" Content="Cancel" MinWidth="88" HorizontalContentAlignment="Center"
+				        IsCancel="True" Click="cancelButton_Click"/>
+				<Button x:Name="cloneButton" Content="Clone" MinWidth="88" HorizontalContentAlignment="Center"
+				        Classes="accent" IsDefault="True" Click="cloneButton_Click"/>
+			</StackPanel>
+		</StackPanel>
+	</ScrollViewer>
+</UserControl>

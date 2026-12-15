@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+﻿using System;
 
 namespace GitCommander
 {
@@ -26,16 +26,9 @@ namespace GitCommander
 		{
 			lock (this)
 			{
-				var result = RunExe("git", string.Format("config --get remote.{0}.url", remote));
-				lastResult = result.output;
-				lastError = result.errors;
-
-				if (!string.IsNullOrEmpty(lastError) || string.IsNullOrEmpty(lastResult))
-				{
-					url = null;
-					return false;
-				}
-
+				url = null;
+				// Ask Git for the effective fetch URL, including insteadOf rewrites.
+				if (!Git("remote", "get-url", "--", remote) || string.IsNullOrEmpty(lastResult)) return false;
 				url = lastResult;
 				return true;
 			}
@@ -43,41 +36,21 @@ namespace GitCommander
 
 		public bool GetRemoteStates(out RemoteState[] remoteStates)
 		{
-			var states = new List<RemoteState>();
-			void stdCallback(string line)
-			{
-				var remote = new RemoteState() {name = line};
-				states.Add(remote);
-			}
-
 			lock (this)
 			{
-				var result = RunExe("git", "remote show", stdCallback:stdCallback);
-				lastResult = result.output;
-				lastError = result.errors;
-
-				if (!string.IsNullOrEmpty(lastError))
+				remoteStates = null;
+				if (!Git("remote")) return false;
+				var names = lastResult.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+				var states = new RemoteState[names.Length];
+				for (int i = 0; i < names.Length; ++i)
 				{
-					remoteStates = null;
-					return false;
+					// Resolve locally without contacting servers. A fetch-only entry with
+					// no URL falls back to its name instead of hiding all other branches.
+					if (!Git("ls-remote", "--get-url", "--", names[i])) return false;
+					states[i] = new RemoteState(names[i], lastResult);
 				}
 
-				// get remote urls
-				foreach (var remote in states)
-				{
-					string url;
-					if (GetRemoteURL(remote.name, out url))
-					{
-						remote.url = url;
-					}
-					else
-					{
-						remoteStates = null;
-						return false;
-					}
-				}
-			
-				remoteStates = states.ToArray();
+				remoteStates = states;
 				return true;
 			}
 		}

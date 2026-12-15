@@ -1,0 +1,20 @@
+﻿<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="GitItGUI.UI.Screens.RepoTabs.SettingsTab">
+	<ScrollViewer Margin="12">
+		<StackPanel MaxWidth="400" Spacing="8">
+			<TextBlock Text="Git Repo Settings" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,4"/>
+			<TextBlock Text="Signature Name"/>
+			<TextBox x:Name="sigName" PlaceholderText="Full name" TextChanging="SignatureChanged"/>
+			<TextBlock Text="Signature Email"/>
+			<TextBox x:Name="sigEmail" PlaceholderText="account@example.com" TextChanging="SignatureChanged"/>
+			<CheckBox x:Name="isLocalToggleButton" Content="Use this signature only in this repository"
+			          IsCheckedChanged="SignatureChanged"/>
+			<StackPanel x:Name="signatureActions" Orientation="Horizontal" HorizontalAlignment="Right"
+			            Spacing="8" IsVisible="False">
+				<Button x:Name="cancelButton" Content="Cancel" Click="cancelButton_Click"/>
+				<Button x:Name="applyButton" Classes="accent" Content="Apply" Click="applyButton_Click"/>
+			</StackPanel>
+		</StackPanel>
+	</ScrollViewer>
+</UserControl>

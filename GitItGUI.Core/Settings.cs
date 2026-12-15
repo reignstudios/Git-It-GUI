@@ -25,6 +25,7 @@ namespace GitItGUI.Core
 		[XmlRoot("AppSettings")]
 		public class AppSettings
 		{
+			[XmlAttribute("Theme")] public string theme = "System";
 			[XmlAttribute("WinMaximized")] public bool winMaximized = false;
 			[XmlAttribute("WinX")] public int winX = -1;
 			[XmlAttribute("WinY")] public int winY = -1;

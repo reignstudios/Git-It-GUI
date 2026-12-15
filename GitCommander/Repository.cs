@@ -1,99 +1,55 @@
-﻿using System.IO;
+using System;
+using System.IO;
 using System.Text.RegularExpressions;
 
 namespace GitCommander
 {
-	public enum SignatureLocations
+	public enum SignatureLocations { Any, Local, Global }
+
+	public partial class Repository
 	{
-		Any,
-		Local,
-		Global
-	}
+		public bool isOpen { get; private set; }
+		public bool hasSubmodules { get; private set; }
+		public bool areSubmodulesInit { get; private set; }
+		public string lastResult { get; private set; }
+		public string lastError { get; private set; }
+		public string repoURL { get; private set; }
+		public string repoPath { get; private set; }
+		public string gitDirectory { get; private set; }
+		public LFS lfs { get; }
 
-    public partial class Repository
-    {
-		public bool isOpen {get; private set;}
-		public bool hasSubmodules {get; private set;}
-		public bool areSubmodulesInit {get; private set;}
-		public string lastResult {get; private set;}
-		public string lastError {get; private set;}
-
-		public string repoURL {get; private set;}
-		public string repoPath {get; private set;}
-		public LFS lfs {get; private set;}
-
-		public Repository()
-		{
-			lfs = new LFS(this);
-			InitTools();
-		}
+		public Repository() => lfs = new LFS(this);
 
 		public void Close()
 		{
 			lock (this)
 			{
-				isOpen = false;
-				hasSubmodules = false;
-				areSubmodulesInit = false;
-				lastResult = null;
-				lastError = null;
-				repoURL = null;
-				repoPath = null;
-
+				isOpen = hasSubmodules = areSubmodulesInit = false;
+				lastResult = lastError = repoURL = repoPath = gitDirectory = null;
 				lfs.Close();
 			}
 		}
 
-		private bool SimpleGitInvoke(string args, StdCallbackMethod stdCallback = null, StdCallbackMethod stdErrorCallback = null)
+		public bool Clone(string url, string path, out string repoClonedPath)
 		{
 			lock (this)
 			{
-				var result = RunExe("git", args, stdCallback:stdCallback, stdErrorCallback:stdErrorCallback);
-				lastResult = result.output;
-				lastError = result.errors;
-
-				return string.IsNullOrEmpty(lastError);
-			}
-		}
-		
-		public bool Clone(string url, string path, out string repoClonedPath, StdInputStreamCallbackMethod writeUsernameCallback, StdInputStreamCallbackMethod writePasswordCallback)
-		{
-			lock (this)
-			{
-				StreamWriter stdInWriter = null;
-				void getStdInputStreamCallback(StreamWriter writer)
+				// Specify the destination instead of parsing "Cloning into ..." on stderr.
+				var source = url.Contains("://") && Uri.TryCreate(url, UriKind.Absolute, out var uri)
+					? Uri.UnescapeDataString(uri.AbsolutePath) : url;
+				source = source.TrimEnd('/', '\\');
+				if (source.EndsWith("/.git") || source.EndsWith("\\.git")) source = source[..^5];
+				string name = source[(source.LastIndexOfAny(['/', '\\', ':']) + 1)..];
+				if (name.EndsWith(".git", StringComparison.Ordinal)) name = name[..^4];
+				repoClonedPath = null;
+				if (name is "" or "." or ".." || name.IndexOfAny(Path.GetInvalidFileNameChars()) != -1)
 				{
-					stdInWriter = writer;
+					lastError = "Cannot determine a local folder name from the repository URL.";
+					return false;
 				}
-			
-				string repoClonedPathTemp = null;
-				void stdCallback(string line)
-				{
-					if (line.StartsWith("Cloning into"))
-					{
-						var match = Regex.Match(line, @"Cloning into '(.*)'\.\.\.");
-						if (match.Success) repoClonedPathTemp = match.Groups[1].Value;
-					}
-				}
-
-				void stdErrorCallback(string line)
-				{
-					if (line.StartsWith("Username for"))
-					{
-						if (writeUsernameCallback == null || !writeUsernameCallback(stdInWriter)) stdInWriter.WriteLine("");
-					}
-					else if (line.StartsWith("Password for"))
-					{
-						if (writePasswordCallback == null || !writePasswordCallback(stdInWriter)) stdInWriter.WriteLine("");
-					}
-				}
-			
-				var result = RunExe("git", string.Format("clone \"{0}\"", url), workingDirectory:path, getStdInputStreamCallback:getStdInputStreamCallback, stdCallback:stdCallback, stdErrorCallback:stdErrorCallback);
-				lastResult = result.output;
-				lastError = result.errors;
-			
-				repoClonedPath = repoClonedPathTemp;
-				return string.IsNullOrEmpty(lastError);
+				if (Execute(["clone", "--", url, name], directory: path) != 0) return false;
+				repoClonedPath = name;
+				return true;
 			}
 		}
 
@@ -102,43 +58,22 @@ namespace GitCommander
 			lock (this)
 			{
 				Close();
+				// Porcelain paths are always relative to the worktree root, even from a subfolder.
+				if (Execute(["rev-parse", "--show-toplevel"], directory: path) != 0) return false;
+				repoPath = Path.GetFullPath(lastResult);
+				if (!Git("rev-parse", "--absolute-git-dir")) return false;
+				gitDirectory = Path.GetFullPath(lastResult);
 
-				void stdCallback(string line)
+				if (File.Exists(Path.Combine(repoPath, ".gitmodules")))
 				{
-					repoURL = line;
+					if (!Git("submodule", "status")) return false;
+					var modules = lastResult.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+					hasSubmodules = modules.Length > 0;
+					areSubmodulesInit = hasSubmodules && Array.TrueForAll(modules, line => line[0] != '-');
 				}
-				
-				hasSubmodules = false;
-				areSubmodulesInit = false;
-				void stdCallback_Submodules(string line)
-				{
-					if (hasSubmodules) return;
 
-					var match = Regex.Match(line, @"(\s|\-)(\w*).*");
-					if (match.Success)
-					{
-						hasSubmodules = true;
-						areSubmodulesInit = match.Groups[1].Value == " ";
-					}
-				}
-			
-				var result = RunExe("git", "rev-parse --git-dir", workingDirectory:path);
-				lastResult = result.output;
-				lastError = result.errors;
-				if (!string.IsNullOrEmpty(lastError)) return false;
-
-				// check for submodules
-				result = RunExe("git", "submodule status", stdCallback:stdCallback_Submodules, workingDirectory:path);
-				lastResult = result.output;
-				lastError = result.errors;
-			
-				// get repo url
-				repoURL = "";
-				result = RunExe("git", "ls-remote --get-url", stdCallback:stdCallback, workingDirectory:path);
-				lastResult = result.output;
-				lastError = result.errors;
-			
-				repoPath = path;
+				if (!GetSetting(SignatureLocations.Any, "remote.origin.url", out var origin)) return false;
+				repoURL = origin;
 				lfs.Open();
 				return isOpen = true;
 			}
@@ -146,35 +81,30 @@ namespace GitCommander
 
 		public bool Init(string path)
 		{
-			lock (this)
-			{
-				var result = RunExe("git", "init", workingDirectory:path);
-				lastResult = result.output;
-				lastError = result.errors;
-				if (!string.IsNullOrEmpty(lastError)) return false;
-			
-				return true;
-			}
+			lock (this) return Execute(["init"], directory: path) == 0;
+		}
+
+		private static string[] ConfigScope(SignatureLocations location) => location switch
+		{
+			SignatureLocations.Global => ["--global"],
+			SignatureLocations.Local => ["--local"],
+			_ => []
+		};
+
+		private bool GetSetting(SignatureLocations location, string key, out string value)
+		{
+			int code = Execute(["config", .. ConfigScope(location), "--get", key]);
+			value = lastResult;
+			if (code == 1) lastError = ""; // Not configured at this scope; allow fallback.
+			return code is 0 or 1;
 		}
 
 		public bool GetSignature(SignatureLocations location, out string name, out string email)
 		{
 			lock (this)
 			{
-				name = null;
 				email = null;
-				string globalValue;
-				if (location == SignatureLocations.Global) globalValue = " --global";
-				else if (location == SignatureLocations.Local) globalValue = " --local";
-				else globalValue = string.Empty;
-
-				bool result = SimpleGitInvoke(string.Format("config{0} user.name", globalValue));
-				name = lastResult;
-				if (!result) return false;
-
-				result = SimpleGitInvoke(string.Format("config{0} user.email", globalValue));
-				email = lastResult;
-				return result;
+				return GetSetting(location, "user.name", out name) && GetSetting(location, "user.email", out email);
 			}
 		}
 
@@ -182,136 +112,44 @@ namespace GitCommander
 		{
 			lock (this)
 			{
-				string globalValue;
-				if (location == SignatureLocations.Global) globalValue = " --global";
-				else if (location == SignatureLocations.Local) globalValue = " --local";
-				else globalValue = string.Empty;
-
-				bool result = SimpleGitInvoke(string.Format("config{1} user.name \"{0}\"", name, globalValue));
-				name = lastResult;
-				if (!result) return false;
-
-				result = SimpleGitInvoke(string.Format("config{1} user.email \"{0}\"", email, globalValue));
-				email = lastResult;
-				return result;
+				return Git(["config", .. ConfigScope(location), "user.name", name]) &&
+					Git(["config", .. ConfigScope(location), "user.email", email]);
 			}
 		}
 
 		public bool RemoveSettings(SignatureLocations location, string section)
 		{
-			lock (this)
-			{
-				string globalValue;
-				if (location == SignatureLocations.Global) globalValue = " --global";
-				else if (location == SignatureLocations.Local) globalValue = " --local";
-				else globalValue = string.Empty;
-
-				return SimpleGitInvoke(string.Format("config{1} --remove-section {0}", section, globalValue));
-			}
+			lock (this) return Git(["config", .. ConfigScope(location), "--remove-section", section]);
 		}
 
 		public bool UnpackedObjectCount(out int count, out string size)
 		{
 			lock (this)
 			{
-				bool result = SimpleGitInvoke("count-objects");
-				if (!string.IsNullOrEmpty(lastError) || string.IsNullOrEmpty(lastResult))
-				{
-					count = -1;
-					size = null;
+				count = -1;
+				size = null;
+				if (!Git("count-objects", "-v")) return false;
+				var kb = Regex.Match(lastResult, @"(?m)^size: (\d+)").Groups[1].Value;
+				if (kb.Length == 0 || !int.TryParse(Regex.Match(lastResult, @"(?m)^count: (\d+)").Groups[1].Value, out count))
 					return false;
-				}
-
-				var match = Regex.Match(lastResult, @"(\d*) objects, (\d* kilobytes)");
-				if (match.Groups.Count != 3)
-				{
-					count = -1;
-					size = null;
-					return false;
-				}
-			
-				count = int.Parse(match.Groups[1].Value);
-				size = match.Groups[2].Value;
+				size = kb + " kilobytes";
 				return true;
 			}
 		}
 
 		public bool GarbageCollect()
 		{
-			StreamWriter stdInWriter = null;
-			void getStdInputStreamCallback(StreamWriter writer)
-			{
-				stdInWriter = writer;
-			}
-
-			bool failed = false;
-			void stdCallback(string line)
-			{
-				if (line.EndsWith("Should I try again? (y/n)"))
-				{
-					failed = true;
-					stdInWriter.WriteLine("n");
-				}
-			}
-
-			lock (this)
-			{
-				var result = RunExe("git", "gc", stdCallback:stdCallback, getStdInputStreamCallback:getStdInputStreamCallback);
-				lastResult = result.output;
-				lastError = result.errors;
-
-				return !failed && string.IsNullOrEmpty(lastError);
-			}
+			lock (this) return Execute(["gc"], input: "n\n") == 0;
 		}
 
 		public bool GetVersion(out string version)
 		{
 			lock (this)
 			{
-				bool result = SimpleGitInvoke("version");
+				bool result = Git("version");
 				version = lastResult;
 				return result;
 			}
 		}
-
-		public bool EnsureUnicodeDisabledLocally()
-		{
-			bool unicodeEntryExists = false;
-			void stdCallback(string line)
-			{
-				if (line != null) unicodeEntryExists = true;
-			}
-
-			lock (this)
-			{
-				if (!SimpleGitInvoke("config --local core.quotepath", stdCallback:stdCallback)) return false;
-				if (unicodeEntryExists)
-				{
-					if (!SimpleGitInvoke("config --local --unset core.quotepath")) return false;
-				}
-
-				return true;
-			}
-		}
-
-		public bool EnsureUnicodeEnabledGlobally()
-		{
-			bool unicodeEnabled = false;;
-			void stdCallback(string line)
-			{
-				if (line == "off") unicodeEnabled = true;
-			}
-
-			lock (this)
-			{
-				if (!SimpleGitInvoke("config --global core.quotepath", stdCallback:stdCallback)) return false;
-				if (!unicodeEnabled)
-				{
-					return SimpleGitInvoke("config --global core.quotepath off");
-				}
-
-				return true;
-			}
-		}
-    }
+	}
 }

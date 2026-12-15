@@ -1,0 +1,13 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="GitItGUI.UI.Overlays.WaitingOverlay"
+             Background="#80000000" KeyboardNavigation.TabNavigation="Cycle">
+	<Border MaxWidth="280" VerticalAlignment="Center" Margin="16" Padding="20"
+	        Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
+	        BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="1" CornerRadius="8">
+		<StackPanel Spacing="16">
+			<TextBlock Text="Waiting…" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+			<ProgressBar IsIndeterminate="True"/>
+		</StackPanel>
+	</Border>
+</UserControl>

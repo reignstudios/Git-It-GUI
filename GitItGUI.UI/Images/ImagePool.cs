@@ -1,42 +1,27 @@
-﻿using GitCommander;
+﻿using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using GitCommander;
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using System.Windows.Media.Imaging;
 
 namespace GitItGUI.UI.Images
 {
-    static class ImagePool
-    {
-		public static BitmapImage newImage, deletedImage, conflictedImage, modifiedImage, renamedImage, typeChangedImage, unknownImage;
+	static class ImagePool
+	{
+		public static readonly Bitmap newImage = Load("new.png");
+		public static readonly Bitmap deletedImage = Load("deleted.png");
+		public static readonly Bitmap conflictedImage = Load("conflicted.png");
+		public static readonly Bitmap modifiedImage = Load("modified.png");
+		public static readonly Bitmap renamedImage = Load("renamed.png");
+		public static readonly Bitmap typeChangedImage = Load("typeChanged.png");
+		public static readonly Bitmap unknownImage = Load("unknown.png");
 
-		static ImagePool()
+		private static Bitmap Load(string name)
 		{
-			var uriSource = new Uri(@"pack://application:,,,/GitItGUI.UI;component/Images/new.png");
-			newImage = new BitmapImage(uriSource);
-
-			uriSource = new Uri(@"pack://application:,,,/GitItGUI.UI;component/Images/deleted.png");
-			deletedImage = new BitmapImage(uriSource);
-
-			uriSource = new Uri(@"pack://application:,,,/GitItGUI.UI;component/Images/conflicted.png");
-			conflictedImage = new BitmapImage(uriSource);
-
-			uriSource = new Uri(@"pack://application:,,,/GitItGUI.UI;component/Images/modified.png");
-			modifiedImage = new BitmapImage(uriSource);
-
-			uriSource = new Uri(@"pack://application:,,,/GitItGUI.UI;component/Images/renamed.png");
-			renamedImage = new BitmapImage(uriSource);
-
-			uriSource = new Uri(@"pack://application:,,,/GitItGUI.UI;component/Images/typeChanged.png");
-			typeChangedImage = new BitmapImage(uriSource);
-
-			uriSource = new Uri(@"pack://application:,,,/GitItGUI.UI;component/Images/unknown.png");
-			unknownImage = new BitmapImage(uriSource);
+			using var stream = AssetLoader.Open(new Uri("avares://GitItGUI.UI/Images/" + name));
+			return new Bitmap(stream);
 		}
 
-		public static BitmapImage GetImage(FileStates state)
+		public static Bitmap GetImage(FileStates state)
 		{
 			if ((state & FileStates.Conflicted) != 0) return conflictedImage;
 			else if ((state & FileStates.NewInIndex) != 0 || (state & FileStates.NewInWorkdir) != 0) return newImage;
@@ -46,5 +31,5 @@ namespace GitItGUI.UI.Images
 			else if ((state & FileStates.TypeChangeInIndex) != 0 || (state & FileStates.TypeChangeInWorkdir) != 0) return typeChangedImage;
 			else return unknownImage;
 		}
-    }
+	}
 }

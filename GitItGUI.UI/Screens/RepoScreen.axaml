@@ -1,0 +1,30 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:tabs="using:GitItGUI.UI.Screens.RepoTabs"
+             x:Class="GitItGUI.UI.Screens.RepoScreen">
+  <Grid RowDefinitions="Auto,*" Margin="16,12,16,16">
+    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
+      <Button Content="Home" Click="backButton_Click" ToolTip.Tip="Close repository"/>
+      <TextBlock x:Name="repoTitleTextBlock" Grid.Column="1" FontWeight="SemiBold" FontSize="16"
+                 TextTrimming="CharacterEllipsis" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+      <Button Grid.Column="2" Content="Refresh" Click="refreshButton_Click"/>
+    </Grid>
+    <TabControl x:Name="tabControl" Grid.Row="1" SelectionChanged="tabControl_SelectionChanged">
+      <TabItem Header="Changes">
+        <tabs:ChangesTab x:Name="changesTab"/>
+      </TabItem>
+      <TabItem Header="Branches">
+        <tabs:BranchesTab x:Name="branchesTab"/>
+      </TabItem>
+      <TabItem Header="History">
+        <tabs:HistoryTab x:Name="historyTab"/>
+      </TabItem>
+      <TabItem Header="Terminal" x:Name="terminalTabItem">
+        <tabs:TerminalTab x:Name="terminalTab"/>
+      </TabItem>
+      <TabItem Header="Settings">
+        <tabs:SettingsTab x:Name="settingsTab"/>
+      </TabItem>
+    </TabControl>
+  </Grid>
+</UserControl>

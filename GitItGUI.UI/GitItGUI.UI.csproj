@@ -1,20 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
-    <UseWPF>true</UseWPF>
     <OutputType>WinExe</OutputType>
     <ApplicationIcon>Images\AppIcon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
-    <Page Remove="Themes\**\*.xaml" />
-    <Resource Include="Images\*.png;Images\*.ico" />
+    <AvaloniaResource Include="Images\*.png;Images\*.ico" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
     <PackageReference Include="Magick.NET-Q16-AnyCPU" Version="15.1.2" />
-    <PackageReference Include="Magick.NET.SystemWindowsMedia" Version="9.0.3" />
-    <Reference Include="WPFFolderBrowser">
-      <HintPath>..\3rdParty\WPFFolderBrowser\WPFFolderBrowser.dll</HintPath>
-    </Reference>
     <ProjectReference Include="..\GitItGUI.Core\GitItGUI.Core.csproj" />
   </ItemGroup>
 </Project>

@@ -1,9 +1,8 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
-using System.Text.RegularExpressions;
 using GitCommander;
 using System.Collections.Generic;
 using System.Text;
@@ -75,7 +74,9 @@ namespace GitItGUI.Core
 		public delegate bool AskUserIfTheyAcceptMergedFileCallbackMethod(FileState fileState, out MergeFileAcceptedResults result);
 		public event AskUserIfTheyAcceptMergedFileCallbackMethod AskUserIfTheyAcceptMergedFileCallback;
 
-		private FileState[] fileStates;
+		// Publish complete snapshots. The UI must be able to read the last one while
+		// the repository worker is waiting for a conflict dialog to return.
+		private volatile FileState[] fileStates = [];
 		private bool isSyncMode;
 
 		private bool RefreshChanges()
@@ -94,49 +95,9 @@ namespace GitItGUI.Core
 			}
 		}
 
-		public FileState[] GetFileStates()
-		{
-			lock (this)
-			{
-				var copy = new FileState[fileStates.Length];
-				Array.Copy(fileStates, copy, fileStates.Length);
-				return copy;
-			}
-		}
-
-		public bool FilesAreStaged()
-		{
-			lock (this)
-			{
-				foreach (var state in fileStates)
-				{
-					if (state.HasState(FileStates.DeletedFromIndex) || state.HasState(FileStates.ModifiedInIndex) ||
-						state.HasState(FileStates.NewInIndex) || state.HasState(FileStates.RenamedInIndex) || state.HasState(FileStates.TypeChangeInIndex))
-					{
-						return true;
-					}
-				}
-
-				return false;
-			}
-		}
-
-		public bool FilesAreUnstaged()
-		{
-			lock (this)
-			{
-				foreach (var state in fileStates)
-				{
-					if (state.HasState(FileStates.DeletedFromWorkdir) || state.HasState(FileStates.ModifiedInWorkdir) ||
-						state.HasState(FileStates.NewInWorkdir) || state.HasState(FileStates.RenamedInWorkdir) || state.HasState(FileStates.TypeChangeInWorkdir))
-					{
-						return true;
-					}
-				}
-
-				return false;
-			}
-		}
+		public FileState[] GetFileStates() => (FileState[])fileStates.Clone();
+		public bool FilesAreStaged() => fileStates.Any(file => file.IsStaged());
+		public bool FilesAreUnstaged() => fileStates.Any(file => file.IsUnstaged());
 
 		private bool SaveOriginalFile(string filename, out string savedFilename)
 		{
@@ -179,12 +140,12 @@ namespace GitItGUI.Core
 			return true;
 		}
 
-		private bool SaveOriginalFile(string filename, StreamReader reader)
+		private bool SaveOriginalFile(string filename, StreamReader reader, bool fromIndex = false)
 		{
 			var stream = reader.BaseStream;
 
 			// save data to stream
-			if (!repository.SaveOriginalFile(filename, stream)) return false;
+			if (!repository.SaveOriginalFile(filename, stream, fromIndex)) return false;
 			if (stream.Length == 0) return false;
 			stream.Position = 0;
 					
@@ -203,7 +164,25 @@ namespace GitItGUI.Core
 			return SmudgeFile(filename, reader);
 		}
 
-		public object GetQuickViewData(FileState fileState, bool allowUncommonImageTypes)
+		internal static string FormatDiff(string diff)
+		{
+			// Only headers start at column zero. Text inside a hunk has a diff prefix.
+			using var reader = new StringReader(diff);
+			var result = new StringBuilder();
+			bool inHunk = false;
+			while (reader.ReadLine() is string line)
+			{
+				if (line.StartsWith("@@ -", StringComparison.Ordinal))
+				{
+					if (inHunk) result.AppendLine().AppendLine("### ----------- SECTION ----------- ###");
+					inHunk = true;
+				}
+				else if (inHunk && !line.StartsWith('\\')) result.AppendLine(line);
+			}
+			return inHunk ? result.ToString() : diff;
+		}
+
+		public object GetQuickViewData(FileState fileState, bool allowUncommonImageTypes, bool staged)
 		{
 			lock (this)
 			{
@@ -211,15 +190,15 @@ namespace GitItGUI.Core
 
 				try
 				{
-					// check if file still exists
+					if (fileState.isSubmodule) return "<< Submodule >>";
 					string fullPath = Path.Combine(repository.repoPath, fileState.filename);
-					if (!File.Exists(fullPath))
-					{
-						return "<< File Doesn't Exist >>";
-					}
+					bool exists = File.Exists(fullPath);
+					bool deleted = fileState.HasState(staged ? FileStates.DeletedFromIndex : FileStates.DeletedFromWorkdir);
+					bool added = staged ? fileState.HasState(FileStates.NewInIndex) : fileState.isUntracked;
+					if (!exists && !deleted && !staged) return "<< File Doesn't Exist >>";
 
 					// check if binary file
-					if (Tools.IsBinaryFileData(fullPath)) 
+					if (!deleted && (exists ? Tools.IsBinaryFileData(fullPath) : Tools.IsSupportedImageFile(fullPath, allowUncommonImageTypes)))
 					{
 						// validate is supported image
 						if (!Tools.IsSupportedImageFile(fullPath, allowUncommonImageTypes)) return "<< Binary File >>";
@@ -244,12 +223,21 @@ namespace GitItGUI.Core
 								image.newImageReader = null;
 							}
 						}
+						else if (staged)
+						{
+							image.newImage = new MemoryStream();
+							image.newImageReader = new StreamReader(image.newImage);
+							if (!SaveOriginalFile(fileState.filename, image.newImageReader, true))
+								throw new IOException("Could not read the staged image.");
+							image.newImage.Position = 0;
+						}
 						else
 						{
-							image.newImage = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.None);
+							image.newImage = File.OpenRead(fullPath);
 						}
 
 						// load old/theirs image data
+						if (added) return image;
 						if (fileState.HasState(FileStates.Conflicted))
 						{
 							image.oldImage = new MemoryStream();
@@ -270,7 +258,7 @@ namespace GitItGUI.Core
 						{
 							image.oldImage = new MemoryStream();
 							image.oldImageReader = new StreamReader(image.oldImage);
-							if (SaveOriginalFile(fileState.filename, image.oldImageReader))
+							if (SaveOriginalFile(staged ? fileState.originalFilename ?? fileState.filename : fileState.filename, image.oldImageReader, !staged))
 							{
 								image.oldImage.Position = 0;
 							}
@@ -287,37 +275,13 @@ namespace GitItGUI.Core
 					}
 
 					// check for text types diffs
-					if (fileState.HasState(FileStates.ModifiedInWorkdir) || fileState.HasState(FileStates.ModifiedInIndex))
+					if (!fileState.HasState(FileStates.Conflicted) && (staged || !fileState.isUntracked))
 					{
-						string diff;
 						pauseGitCommanderStdWrites = true;
-						if (!repository.GetDiff(fileState.filename, out diff)) throw new Exception(repository.lastError);
+						if (!repository.GetDiff(fileState.filename, out string diff, staged, staged ? fileState.originalFilename : null))
+							throw new Exception(repository.lastError);
 						pauseGitCommanderStdWrites = false;
-
-						// remove meta data stage 1
-						var match = Regex.Match(diff, @"@@.*?(@@).*?\n(.*)", RegexOptions.Singleline);
-						if (match.Success && match.Groups.Count == 3)
-						{
-							diff = match.Groups[2].Value.Replace("\\ No newline at end of file" + Environment.NewLine, "");
-							diff = diff.Replace("\\ No newline at end of file", "");
-						}
-
-						// remove meta data stage 2
-						bool search = true;
-						while (search)
-						{
-							match = Regex.Match(diff, @"(@@.*?(@@).*?\n)", RegexOptions.Singleline);
-							if (match.Success && match.Groups.Count == 3)
-							{
-								diff = diff.Replace(match.Groups[1].Value, Environment.NewLine + "### ----------- SECTION ----------- ###" + Environment.NewLine);
-							}
-							else
-							{
-								search = false;
-							}
-						}
-
-						return diff;
+						return FormatDiff(diff);
 					}
 
 					// return text
@@ -348,7 +312,7 @@ namespace GitItGUI.Core
 				bool success = true;
 				try
 				{
-					if (!fileState.HasState(FileStates.NewInWorkdir)) return false;
+					if (!fileState.isUntracked) return false;
 					string filePath = Path.Combine(repository.repoPath, fileState.filename);
 					if (File.Exists(filePath)) File.Delete(filePath);
 				}
@@ -372,7 +336,7 @@ namespace GitItGUI.Core
 				{
 					foreach (var fileState in fileStates)
 					{
-						if (!fileState.HasState(FileStates.NewInWorkdir))
+						if (!fileState.isUntracked)
 						{
 							DebugLog.LogWarning("This file is tracked (skipping): " + fileState.filename);
 							continue;
@@ -402,7 +366,7 @@ namespace GitItGUI.Core
 				{
 					foreach (var fileState in fileStates)
 					{
-						if (!fileState.HasState(FileStates.NewInWorkdir)) continue;
+						if (!fileState.isUntracked) continue;
 						string filePath = Path.Combine(repository.repoPath, fileState.filename);
 						if (File.Exists(filePath)) File.Delete(filePath);
 					}
@@ -488,7 +452,7 @@ namespace GitItGUI.Core
 				bool success = true;
 				try
 				{
-					if (!repository.Unstage(fileState.filename)) throw new Exception(repository.lastError);
+					if (!repository.Unstage(fileState.filename, fileState.HasState(FileStates.RenamedInIndex) ? fileState.originalFilename : null)) throw new Exception(repository.lastError);
 				}
 				catch (Exception e)
 				{
@@ -510,7 +474,7 @@ namespace GitItGUI.Core
 				{
 					foreach (var fileState in fileStates)
 					{
-						if (!repository.Unstage(fileState.filename)) throw new Exception(repository.lastError);
+						if (!repository.Unstage(fileState.filename, fileState.HasState(FileStates.RenamedInIndex) ? fileState.originalFilename : null)) throw new Exception(repository.lastError);
 					}
 				}
 				catch (Exception e)
@@ -568,8 +532,7 @@ namespace GitItGUI.Core
 		{
 			lock (this)
 			{
-				if (!fileState.HasState(FileStates.ModifiedInIndex) && !fileState.HasState(FileStates.ModifiedInWorkdir) &&
-				!fileState.HasState(FileStates.DeletedFromIndex) && !fileState.HasState(FileStates.DeletedFromWorkdir))
+				if (!fileState.HasState(FileStates.ModifiedInWorkdir | FileStates.DeletedFromWorkdir | FileStates.TypeChangeInWorkdir))
 				{
 					DebugLog.LogError("This file is not modified or deleted: " + fileState.filename);
 					return false;
@@ -578,7 +541,7 @@ namespace GitItGUI.Core
 				bool success = true;
 				try
 				{
-					if (!repository.RevertFile(activeBranch.fullname, fileState.filename)) throw new Exception(repository.lastError);
+					if (!repository.RevertFile(fileState.filename)) throw new Exception(repository.lastError);
 				}
 				catch (Exception e)
 				{
@@ -600,14 +563,13 @@ namespace GitItGUI.Core
 				{
 					foreach (var fileState in fileStates)
 					{
-						if (!fileState.HasState(FileStates.ModifiedInIndex) && !fileState.HasState(FileStates.ModifiedInWorkdir) &&
-						!fileState.HasState(FileStates.DeletedFromIndex) && !fileState.HasState(FileStates.DeletedFromWorkdir))
+						if (!fileState.HasState(FileStates.ModifiedInWorkdir | FileStates.DeletedFromWorkdir | FileStates.TypeChangeInWorkdir))
 						{
 							DebugLog.LogWarning("This file is not modified or deleted (skipping): " + fileState.filename);
 							continue;
 						}
 
-						if (!repository.RevertFile(activeBranch.fullname, fileState.filename)) throw new Exception(repository.lastError);
+						if (!repository.RevertFile(fileState.filename)) throw new Exception(repository.lastError);
 					}
 				}
 				catch (Exception e)
@@ -775,7 +737,7 @@ namespace GitItGUI.Core
 				else DebugLog.Log("Sync succeeded!");
 			
 				Refresh();
-				return result;
+				return result == SyncMergeResults.Succeeded && !pushPass ? SyncMergeResults.Error : result;
 			}
 		}
 
@@ -797,33 +759,8 @@ namespace GitItGUI.Core
 			}
 		}
 
-		public bool ConflictsExistQuick()
-		{
-			lock (this)
-			{
-				try
-				{
-					foreach (var state in fileStates)
-					{
-						if (state.HasState(FileStates.Conflicted)) return true;
-					}
-				}
-				catch (Exception e)
-				{
-					DebugLog.LogError("Failed to get file conflicts: " + e.Message);
-				}
-
-				return false;
-			}
-		}
-
-		public bool ChangesExist()
-		{
-			lock (this)
-			{
-				return fileStates.Length != 0;
-			}
-		}
+		public bool ConflictsExistQuick() => fileStates.Any(file => file.HasState(FileStates.Conflicted));
+		public bool ChangesExist() => fileStates.Length != 0;
 
 		public bool CompletedMergeCommitPending()
 		{
@@ -862,274 +799,96 @@ namespace GitItGUI.Core
 			}
 		}
 		
-		public bool ResolveConflict(FileState fileState, bool refresh = true)
+		public bool ResolveConflict(FileState file, bool refresh = true)
 		{
 			lock (this)
 			{
-				//bool success = true;
-				string fullPath = Path.Combine(repository.repoPath, fileState.filename);
-				string fullPathBase = fullPath+".base", fullPathOurs = null, fullPathTheirs = null;
-				void DeleteTempMergeFiles()
-				{
-					if (File.Exists(fullPathBase)) File.Delete(fullPathBase);
-					if (File.Exists(fullPathOurs)) File.Delete(fullPathOurs);
-					if (File.Exists(fullPathTheirs)) File.Delete(fullPathTheirs);
-				}
-
+				if (!file.HasState(FileStates.Conflicted) || file.isSubmodule) return false;
+				string ours = null, theirs = null, mergeBase = null;
 				try
 				{
-					// make sure file is in a normal state
-					File.SetAttributes(fullPath, FileAttributes.Normal);
+					string path = file.filename;
+					if (file.conflictType == FileConflictTypes.DeletedByBoth)
+						return repository.RemoveFile(path);
 
-					// make sure file needs to be resolved
-					if (!fileState.HasState(FileStates.Conflicted))
+					// Only a both-modified text conflict has all three stages for a merge tool.
+					bool chooseSide = file.conflictType != FileConflictTypes.Changes;
+					if (!chooseSide)
 					{
-						DebugLog.LogError("File not in conflicted state: " + fileState.filename);
-						return false;
+						if (!repository.SaveConflictedFile(path, FileConflictSources.Ours, out ours) ||
+							!repository.SaveConflictedFile(path, FileConflictSources.Theirs, out theirs))
+							throw new IOException(repository.lastError);
+						chooseSide = Tools.IsBinaryFileData(ours) || Tools.IsBinaryFileData(theirs);
 					}
-				
-					// save local temp files
-					if (fileState.conflictType == FileConflictTypes.DeletedByBoth)
+					if (AskUserToResolveConflictedFileCallback == null ||
+						!AskUserToResolveConflictedFileCallback(file, chooseSide, out var choice)) return false;
+
+					switch (choice)
 					{
-						DebugLog.Log("Auto resolving file that was deleted by both branches: " + fileState.filename);
-						if (!repository.Stage(fileState.filename)) throw new Exception(repository.lastError);
-						return true;
+						case MergeFileResults.KeepMine:
+							if (file.conflictType is FileConflictTypes.DeletedByUs or FileConflictTypes.AddedByThem)
+								return repository.RemoveFile(path);
+							if (!repository.CheckoutConflictedFile(path, FileConflictSources.Ours)) return false;
+							break;
+						case MergeFileResults.UseTheirs:
+							if (file.conflictType is FileConflictTypes.DeletedByThem or FileConflictTypes.AddedByUs)
+								return repository.RemoveFile(path);
+							if (!repository.CheckoutConflictedFile(path, FileConflictSources.Theirs)) return false;
+							break;
+						case MergeFileResults.RunMergeTool when !chooseSide:
+							// Stage 1 is the common ancestor; removing markers would concatenate both sides.
+							if (!repository.SaveConflictedFile(path, FileConflictSources.Base, out mergeBase))
+								throw new IOException(repository.lastError);
+							if (!RunMergeTool(file, ours, mergeBase, theirs)) return false;
+							break;
+						default:
+							return false;
 					}
-					else
-					{
-						pauseGitCommanderStdWrites = true;
-						if (fileState.conflictType != FileConflictTypes.DeletedByUs || fileState.conflictType == FileConflictTypes.AddedByUs || fileState.conflictType == FileConflictTypes.AddedByBoth)
-						{
-							bool result = repository.SaveConflictedFile(fileState.filename, FileConflictSources.Ours, out fullPathOurs);
-							fullPathOurs = Path.Combine(repository.repoPath, fullPathOurs);
-							if (!result) throw new Exception(repository.lastError);
-						}
-
-						if (fileState.conflictType != FileConflictTypes.DeletedByThem || fileState.conflictType == FileConflictTypes.AddedByThem || fileState.conflictType == FileConflictTypes.AddedByBoth)
-						{
-							bool result = repository.SaveConflictedFile(fileState.filename, FileConflictSources.Theirs, out fullPathTheirs);
-							fullPathTheirs = Path.Combine(repository.repoPath, fullPathTheirs);
-							if (!result) throw new Exception(repository.lastError);
-						}
-						pauseGitCommanderStdWrites = false;
-					}
-
-					// ======================================
-					// Handle Binary conflicts
-					// ======================================
-					#region Binary
-					// check if files are binary (if so open select binary file tool) [if file conflict is because of deletion this method is also used]
-					if (fileState.conflictType != FileConflictTypes.Changes || Tools.IsBinaryFileData(fullPathOurs) || Tools.IsBinaryFileData(fullPathTheirs))
-					{
-						// validate callback
-						if (AskUserToResolveConflictedFileCallback == null) return false;
-						
-						// process merge results
-						if (AskUserToResolveConflictedFileCallback(fileState, true, out var mergeBinaryResult))
-						{
-							switch (mergeBinaryResult)
-							{
-								case MergeFileResults.Error:
-									throw new Exception("Error trying to resolve file: " + fileState.filename);
-
-								case MergeFileResults.Cancel:
-									return false;
-
-								case MergeFileResults.KeepMine:
-									if (fileState.conflictType == FileConflictTypes.Changes)
-									{
-										if (!repository.CheckoutConflictedFile(fileState.filename, FileConflictSources.Ours)) throw new Exception(repository.lastError);
-										if (!repository.Stage(fileState.filename)) throw new Exception(repository.lastError);
-									}
-									else if (fileState.conflictType == FileConflictTypes.DeletedByThem || fileState.conflictType == FileConflictTypes.AddedByUs || fileState.conflictType == FileConflictTypes.AddedByBoth)
-									{
-										File.Copy(fullPathOurs, fullPath, true);
-										if (!repository.Stage(fileState.filename)) throw new Exception(repository.lastError);
-									}
-									else if (fileState.conflictType == FileConflictTypes.DeletedByUs || fileState.conflictType == FileConflictTypes.AddedByThem)
-									{
-										if (!repository.RemoveFile(fileState.filename)) throw new Exception(repository.lastError);
-									}
-									break;
-
-								case MergeFileResults.UseTheirs:
-									if (fileState.conflictType == FileConflictTypes.Changes)
-									{
-										if (!repository.CheckoutConflictedFile(fileState.filename, FileConflictSources.Theirs)) throw new Exception(repository.lastError);
-										if (!repository.Stage(fileState.filename)) throw new Exception(repository.lastError);
-									}
-									else if (fileState.conflictType == FileConflictTypes.DeletedByThem || fileState.conflictType == FileConflictTypes.AddedByUs)
-									{
-										if (!repository.RemoveFile(fileState.filename)) throw new Exception(repository.lastError);
-									}
-									else if (fileState.conflictType == FileConflictTypes.DeletedByUs || fileState.conflictType == FileConflictTypes.AddedByThem || fileState.conflictType == FileConflictTypes.AddedByBoth)
-									{
-										File.Copy(fullPathTheirs, fullPath, true);
-										if (!repository.Stage(fileState.filename)) throw new Exception(repository.lastError);
-									}
-									break;
-
-								default: throw new Exception("Unsuported Response: " + mergeBinaryResult);
-							}
-						}
-						else
-						{
-							throw new Exception("Failed to resolve file: " + fileState.filename);
-						}
-					}
-					#endregion
-
-					// ======================================
-					// Handle Text conflicts
-					// ======================================
-					#region Text
-					else
-					{
-						// copy base and parse
-						string baseFile = File.ReadAllText(fullPath);
-						var match = Regex.Match(baseFile, @"(<<<<<<<\s*\w*[\r\n]*).*(=======[\r\n]*).*(>>>>>>>\s*\w*[\r\n]*)", RegexOptions.Singleline);
-						if (match.Success && match.Groups.Count == 4)
-						{
-							baseFile = baseFile.Replace(match.Groups[1].Value, "").Replace(match.Groups[2].Value, "").Replace(match.Groups[3].Value, "");
-							File.WriteAllText(fullPathBase, baseFile);
-						}
-						else
-						{
-							File.Copy(fullPath, fullPathBase, true);
-						}
-
-						// hash base file
-						byte[] baseHash = null;
-						using (var md5 = MD5.Create())
-						{
-							using (var stream = File.OpenRead(fullPathBase))
-							{
-								baseHash = md5.ComputeHash(stream);
-							}
-						}
-
-						// validate callback
-						if (AskUserToResolveConflictedFileCallback == null) return false;
-					
-						// process merge results
-						if (AskUserToResolveConflictedFileCallback(fileState, false, out var mergeFileResult))
-						{
-							switch (mergeFileResult)
-							{
-								case MergeFileResults.Error:
-									throw new Exception("Error trying to resolve file: " + fileState.filename);
-
-								case MergeFileResults.Cancel:
-									return false;
-
-								case MergeFileResults.KeepMine:
-									File.Copy(fullPathOurs, fullPathBase, true);
-									break;
-
-								case MergeFileResults.UseTheirs:
-									File.Copy(fullPathTheirs, fullPathBase, true);
-									break;
-
-								case MergeFileResults.RunMergeTool:
-									// validate diff/merge tool installed
-									if (string.IsNullOrEmpty(AppManager.mergeToolPath))
-									{
-										DebugLog.LogError("Diff/Merge tool not selected in app settings. ResolveConflict failed");
-										return false;
-									}
-
-									// run diff/merge tool
-									using (var process = new Process())
-									{
-										process.StartInfo.FileName = AppManager.mergeToolPath;
-										if (AppManager.settings.mergeDiffTool == MergeDiffTools.Meld) process.StartInfo.Arguments = string.Format("\"{0}\" \"{1}\" \"{2}\"", fullPathOurs, fullPathBase, fullPathTheirs);
-										else if (AppManager.settings.mergeDiffTool == MergeDiffTools.kDiff3) process.StartInfo.Arguments = string.Format("\"{0}\" \"{1}\" \"{2}\"", fullPathOurs, fullPathBase, fullPathTheirs);
-										else if (AppManager.settings.mergeDiffTool == MergeDiffTools.P4Merge) process.StartInfo.Arguments = string.Format("\"{1}\" \"{0}\" \"{2}\" \"{1}\"", fullPathOurs, fullPathBase, fullPathTheirs);
-										else if (AppManager.settings.mergeDiffTool == MergeDiffTools.DiffMerge) process.StartInfo.Arguments = string.Format("\"{0}\" \"{1}\" \"{2}\"", fullPathOurs, fullPathBase, fullPathTheirs);
-										process.StartInfo.WindowStyle = ProcessWindowStyle.Maximized;
-										if (!process.Start())
-										{
-											throw new Exception("Failed to start Merge tool (is it installed?)");
-										}
-
-										process.WaitForExit();
-									}
-									break;
-
-								default: throw new Exception("Unsuported Response: " + mergeFileResult);
-							}
-						}
-						else
-						{
-							throw new Exception("Failed to resolve file: " + fileState.filename);
-						}
-
-						// get new base hash
-						byte[] baseHashChange = null;
-						using (var md5 = MD5.Create())
-						{
-							using (var stream = File.OpenRead(fullPathBase))
-							{
-								baseHashChange = md5.ComputeHash(stream);
-							}
-						}
-
-						// check if file was modified
-						bool wasModified = false;
-						if (!baseHashChange.SequenceEqual(baseHash))
-						{
-							wasModified = true;
-							File.Copy(fullPathBase, fullPath, true);
-							if (!repository.Stage(fileState.filename)) throw new Exception(repository.lastError);
-						}
-
-						// check if user accepts the current state of the merge
-						if (!wasModified)
-						{
-							// validate callback
-							if (AskUserIfTheyAcceptMergedFileCallback == null) return false;
-
-							// process merge results
-							if (AskUserIfTheyAcceptMergedFileCallback(fileState, out var mergeAcceptedResult))
-							{
-								switch (mergeAcceptedResult)
-								{
-									case MergeFileAcceptedResults.Yes:
-										File.Copy(fullPathBase, fullPath, true);
-										if (!repository.Stage(fileState.filename)) throw new Exception(repository.lastError);
-										wasModified = true;
-										break;
-
-									case MergeFileAcceptedResults.No:
-										return false;
-
-									default: throw new Exception("Unsuported Response: " + mergeAcceptedResult);
-								}
-							}
-							else
-							{
-								throw new Exception("Failed to ask user if file was resolved: " + fileState.filename);
-							}
-						}
-					}
-					#endregion
+					return repository.Stage(path);
 				}
-				catch (Exception e)
+				catch (Exception ex)
 				{
-					DebugLog.LogError("Failed to resolve file: " + e.Message);
+					DebugLog.LogError("Failed to resolve file: " + ex.Message);
 					return false;
 				}
 				finally
 				{
-					pauseGitCommanderStdWrites = false;
-					DeleteTempMergeFiles();
+					foreach (var temp in new[] { ours, theirs, mergeBase })
+						if (temp != null) File.Delete(temp);
 					if (refresh) Refresh();
 				}
-
-				return true;
 			}
 		}
-		
+
+		private bool RunMergeTool(FileState file, string ours, string mergeBase, string theirs)
+		{
+			if (!AppManager.isMergeToolInstalled) throw new InvalidOperationException("No merge tool installed.");
+			static byte[] Hash(string path)
+			{
+				using var stream = File.OpenRead(path);
+				return SHA256.HashData(stream);
+			}
+			var initial = Hash(mergeBase);
+			var info = new ProcessStartInfo(AppManager.mergeToolPath);
+			string[] args = AppManager.settings.mergeDiffTool switch
+			{
+				MergeDiffTools.P4Merge => [mergeBase, ours, theirs, mergeBase],
+				MergeDiffTools.kDiff3 => [mergeBase, ours, theirs, "-o", mergeBase],
+				_ => [ours, mergeBase, theirs]
+			};
+			foreach (string arg in args) info.ArgumentList.Add(arg);
+			using var process = Process.Start(info);
+			process.WaitForExit();
+			if (process.ExitCode != 0) return false;
+			if (initial.SequenceEqual(Hash(mergeBase)))
+			{
+				return AskUserIfTheyAcceptMergedFileCallback != null &&
+					AskUserIfTheyAcceptMergedFileCallback(file, out var answer) && answer == MergeFileAcceptedResults.Yes;
+			}
+			File.Copy(mergeBase, Path.Combine(repository.repoPath, file.filename), true);
+			return true;
+		}
+
 		public bool OpenDiffTool(FileState fileState)
 		{
 			// validate diff/merge tool installed
@@ -1179,8 +938,9 @@ namespace GitItGUI.Core
 					using (var process = new Process())
 					{
 						process.StartInfo.FileName = AppManager.mergeToolPath;
-						if (fileState.HasState(FileStates.Conflicted)) process.StartInfo.Arguments = string.Format("\"{0}\" \"{1}\"", fullPathTheirs, fullPathOurs);
-						else process.StartInfo.Arguments = string.Format("\"{0}\" \"{1}\"", fullPathOrig, fullPath);
+						bool conflict = fileState.HasState(FileStates.Conflicted);
+						process.StartInfo.ArgumentList.Add(conflict ? fullPathTheirs : fullPathOrig);
+						process.StartInfo.ArgumentList.Add(conflict ? fullPathOurs : fullPath);
 						process.StartInfo.WindowStyle = ProcessWindowStyle.Maximized;
 						if (!process.Start())
 						{
@@ -1212,7 +972,7 @@ namespace GitItGUI.Core
 			{
 				try
 				{
-					using (var stream = new FileStream(Path.Combine(repository.repoPath, ".git", "GITGUI_MSG"), FileMode.Create, FileAccess.Write, FileShare.None))
+					using (var stream = new FileStream(Path.Combine(repository.gitDirectory, "GITGUI_MSG"), FileMode.Create, FileAccess.Write, FileShare.None))
 					using (var writer = new StreamWriter(stream))
 					{
 						writer.Write(message);
@@ -1234,7 +994,7 @@ namespace GitItGUI.Core
 			{
 				try
 				{
-					string filename = Path.Combine(repository.repoPath, ".git", "GITGUI_MSG");
+					string filename = Path.Combine(repository.gitDirectory, "GITGUI_MSG");
 					if (!File.Exists(filename))
 					{
 						message = null;

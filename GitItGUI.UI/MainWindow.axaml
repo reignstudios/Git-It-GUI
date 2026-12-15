@@ -1,0 +1,24 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:screens="using:GitItGUI.UI.Screens"
+        xmlns:overlays="using:GitItGUI.UI.Overlays"
+        x:Class="GitItGUI.UI.MainWindow" Icon="/Images/AppIcon.ico"
+        Title="Git-It-GUI" Width="1150" Height="760" MinWidth="1000" MinHeight="650"
+        WindowStartupLocation="CenterScreen">
+  <Grid>
+    <Grid x:Name="screens">
+      <screens:StartScreen x:Name="startScreen"/>
+      <screens:RepoScreen x:Name="repoScreen" IsVisible="False"/>
+      <screens:SettingsScreen x:Name="settingsScreen" IsVisible="False"/>
+      <screens:CloneScreen x:Name="cloneScreen" IsVisible="False"/>
+      <screens:CreateScreen x:Name="createScreen" IsVisible="False"/>
+    </Grid>
+    <Grid x:Name="overlays">
+      <overlays:ProcessingOverlay x:Name="processingOverlay" IsVisible="False"/>
+      <overlays:WaitingOverlay x:Name="waitingOverlay" IsVisible="False"/>
+      <overlays:MergeConflictOverlay x:Name="mergingOverlay" IsVisible="False"/>
+      <overlays:NameEntryOverlay x:Name="nameEntryOverlay" IsVisible="False"/>
+      <overlays:MessageOverlay x:Name="messageOverlay" IsVisible="False"/>
+    </Grid>
+  </Grid>
+</Window>

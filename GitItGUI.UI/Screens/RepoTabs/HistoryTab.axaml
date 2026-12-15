@@ -1,0 +1,7 @@
+﻿<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="GitItGUI.UI.Screens.RepoTabs.HistoryTab">
+	<Button x:Name="historyButton" Classes="accent" Content="Open History Tool"
+	        HorizontalAlignment="Center" VerticalAlignment="Center"
+	        Margin="12" Padding="18,10" Click="historyButton_Click"/>
+</UserControl>

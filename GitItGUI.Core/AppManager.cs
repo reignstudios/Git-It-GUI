@@ -1,23 +1,16 @@
-﻿using GitCommander;
+using GitCommander;
 using GitCommander.System;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Net;
-using System.Text;
+using System.Net.Http;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
-using System.Xml;
 
 namespace GitItGUI.Core
 {
-	class VersionNumber
-	{
-		public int major, minor, patch, build;
-	}
-
 	public enum UpdateCheckResult
 	{
 		CommonError,
@@ -28,12 +21,8 @@ namespace GitItGUI.Core
 		GitLFSNotInstalledError,
 		BadVersionError,
 		GitVersionCheckError,
-		GitLFSVersionCheckError,
-		GitVersionToLowForLFS,
-		UnicodeSettingsFailed
+		GitLFSVersionCheckError
 	}
-
-	public delegate void CheckForUpdatesCallbackMethod(UpdateCheckResult result);
 
 	/// <summary>
 	/// Handles preliminary features
@@ -48,20 +37,6 @@ namespace GitItGUI.Core
 		public static IReadOnlyList<string> repositories {get{return settings.repositories;}}
 
 		public static int MaxRepoHistoryCount = 20;
-
-		private static WebClient client;
-
-		/*private static string platformName = "Unknown";
-		static AppManager()
-		{
-			switch (PlatformInfo.platform)
-			{
-				case Platforms.Windows: platformName = "Windows"; break;
-				case Platforms.Mac: platformName = "Mac"; break;
-				case Platforms.Linux: platformName = "Linux"; break;
-				default: throw new Exception("Unsupported platform: " + PlatformInfo.platform);
-			}
-		}*/
 
 		/// <summary>
 		/// Must be called before using any other API feature
@@ -128,17 +103,19 @@ namespace GitItGUI.Core
 					case MergeDiffTools.DiffMerge: mergeToolPath = programFilesx64 + "\\SourceGear\\Common\\\\DiffMerge\\sgdm.exe"; break;
 				}
 			}
-			else if (PlatformInfo.platform == Platforms.Mac)
-			{
-				mergeToolPath = null;
-			}
-			else if (PlatformInfo.platform == Platforms.Linux)
-			{
-				mergeToolPath = null;
-			}
 			else
 			{
-				throw new Exception("Unsported platform: " + PlatformInfo.platform);
+				string executable = settings.mergeDiffTool switch
+				{
+					MergeDiffTools.Meld => "meld",
+					MergeDiffTools.kDiff3 => "kdiff3",
+					MergeDiffTools.P4Merge => "p4merge",
+					MergeDiffTools.DiffMerge => "diffmerge",
+					_ => null
+				};
+				mergeToolPath = executable == null ? null : Environment.GetEnvironmentVariable("PATH")?
+					.Split(Path.PathSeparator).Where(Path.IsPathFullyQualified)
+					.Select(dir => Path.Combine(dir, executable)).FirstOrDefault(File.Exists);
 			}
 
 			if (mergeToolPath != null)
@@ -217,253 +194,53 @@ namespace GitItGUI.Core
 			DebugLog.Dispose();
 		}
 
-		public static void ValidateSystem(string url, CheckForUpdatesCallbackMethod checkForUpdatesCallback)
+		internal static UpdateCheckResult CheckVersions(string git, string lfs)
 		{
+			// Vendor suffixes and the Go compiler version in `git lfs version` are not requirements.
+			if (!Version.TryParse(Regex.Match(git, @"^git version (\d+\.\d+\.\d+)").Groups[1].Value, out var gitVersion))
+				return UpdateCheckResult.GitVersionCheckError;
+			if (!Version.TryParse(Regex.Match(lfs, @"^git-lfs/(\d+\.\d+\.\d+)").Groups[1].Value, out var lfsVersion))
+				return UpdateCheckResult.GitLFSVersionCheckError;
+			// fetch --porcelain is available from Git 2.41.
+			return gitVersion >= new Version(2, 41, 0) && lfsVersion >= new Version(1, 5, 5)
+				? UpdateCheckResult.Success : UpdateCheckResult.BadVersionError;
+		}
+
+		private static readonly HttpClient client = new() { Timeout = TimeSpan.FromSeconds(8) };
+
+		public static async Task<UpdateCheckResult> ValidateSystem()
+		{
+			var repository = new Repository();
 			try
 			{
-				// validate git install
-				var repository = new Repository();
-
-				// git and git-lfs versions
-				string gitVersion = null, gitlfsVersion = null;
-				string gitlfsRequiredGitVersion = "0.0.0.0";
-				const string minGitVersion = "2.11.0", minGitLFSVersion = "1.5.5";
-				
-				// get git version string
-				try
-				{
-					if (!repository.GetVersion(out gitVersion)) throw new Exception(repository.lastError);
-				}
-				catch
-				{
-					DebugLog.LogError("git is not installed correctly. (Make sure git is usable in the cmd/terminal)");
-					if (checkForUpdatesCallback != null) checkForUpdatesCallback(UpdateCheckResult.GitNotInstalledError);
-					DownloadGit();
-					return;
-				}
-
-				// get git-lfs version string
-				try
-				{
-					if (!repository.lfs.GetVersion(out gitlfsVersion)) throw new Exception(repository.lastError);
-				}
-				catch
-				{
-					DebugLog.LogError("git-lfs is not installed correctly. (Make sure git-lfs is usable in the cmd/terminal)");
-					if (checkForUpdatesCallback != null) checkForUpdatesCallback(UpdateCheckResult.GitLFSNotInstalledError);
-					DownloadGitLFS();
-					return;
-				}
-
-				// grab git version value
-				var match = Regex.Match(gitVersion, @"git version (\d*\.\d*\.\d*)");
-				if (match.Success && match.Groups.Count == 2) gitVersion = match.Groups[1].Value;
-				else
-				{
-					DebugLog.LogError("Failed to grab git version!");
-					if (checkForUpdatesCallback != null) checkForUpdatesCallback(UpdateCheckResult.GitVersionCheckError);
-					DownloadGit();
-					return;
-				}
-				
-				// grab lfs and required git version value
-				match = Regex.Match(gitlfsVersion, @"git-lfs/(\d*\.\d*\.\d*) \(GitHub; (\w*) (\w*); go (\d*\.\d*\.\d*)");
-				if (match.Success && match.Groups.Count == 5)
-				{
-					gitlfsVersion = match.Groups[1].Value;
-					gitlfsRequiredGitVersion = match.Groups[4].Value;
-				}
-				else
-				{
-					DebugLog.LogError("Failed to grab git-lfs version!");
-					if (checkForUpdatesCallback != null) checkForUpdatesCallback(UpdateCheckResult.GitLFSVersionCheckError);
-					DownloadGitLFS();
-					return;
-				}
-
-				// make sure the git version installed is supporeted by lfs
-				if (!IsValidVersion(gitVersion, gitlfsRequiredGitVersion))
-				{
-					DebugLog.LogError(string.Format("'git-lfs' version is not compatible with 'git' version installed!"));
-					if (checkForUpdatesCallback != null) checkForUpdatesCallback(UpdateCheckResult.GitVersionToLowForLFS);
-					DownloadGit();
-					DownloadGitLFS();
-					return;
-				}
-
-				// check min git versions
-				bool gitValid = true, gitlfsValid = true;
-				if (!IsValidVersion(gitVersion, minGitVersion))
-				{
-					DebugLog.LogError("Your 'git' version is out of date.\nDownload and install with defaults!");
-					gitValid = false;
-				}
-
-				if (!IsValidVersion(gitlfsVersion, minGitLFSVersion))
-				{
-					DebugLog.LogError("Your 'git-lfs' version is out of date.\nDownload and install with defaults!");
-					gitlfsValid = false;
-				}
-
-				if (!gitValid || !gitlfsValid)
-				{
-					if (!gitValid) DownloadGit();
-					if (!gitlfsValid) DownloadGitLFS();
-					if (checkForUpdatesCallback != null) checkForUpdatesCallback(UpdateCheckResult.BadVersionError);
-					return;
-				}
-
-				// make sure git prints unicode filenames
-				if (!repository.EnsureUnicodeEnabledGlobally())
-				{
-					DebugLog.LogError("Git unicode support is not enabled or failed to be enabled!");
-					if (checkForUpdatesCallback != null) checkForUpdatesCallback(UpdateCheckResult.UnicodeSettingsFailed);
-					return;
-				}
-
-				// check app version
-				client = new WebClient();
-				client.DownloadStringCompleted += Client_DownloadStringCompleted;
-				client.DownloadStringAsync(new Uri(url), checkForUpdatesCallback);
+				if (!repository.GetVersion(out var git)) return UpdateCheckResult.GitNotInstalledError;
+				if (!repository.lfs.GetVersion(out var lfs)) return UpdateCheckResult.GitLFSNotInstalledError;
+				var result = CheckVersions(git, lfs);
+				if (result != UpdateCheckResult.Success) return result;
 			}
-			catch (Exception e)
+			catch (System.ComponentModel.Win32Exception)
 			{
-				DebugLog.LogError("Failed to check for updates: " + e.Message);
-				if (checkForUpdatesCallback != null) checkForUpdatesCallback(UpdateCheckResult.CommonError);
-			}
-		}
-
-		private static VersionNumber GetVersionNumber(string version)
-		{
-			var result = new VersionNumber();
-			var values = version.Split('.');
-			int i = 0;
-			foreach (var value in values)
-			{
-				int num = 0;
-				int.TryParse(value, out num);
-				if (i == 0) result.major = num;
-				else if (i == 1) result.minor = num;
-				else if (i == 2) result.patch = num;
-				else if (i == 3) result.build = num;
-				else break;
-
-				++i;
-			}
-
-			return result;
-		}
-
-		private static bool IsValidVersion(string currentVersion, string requiredVersion)
-		{
-			var v1 = GetVersionNumber(currentVersion);
-			var v2 = GetVersionNumber(requiredVersion);
-			if (v1.major > v2.major)
-			{
-				return true;
-			}
-			else if (v1.major < v2.major)
-			{
-				return false;
-			}
-			else if (v1.major == v2.major)
-			{
-				if (v1.minor > v2.minor)
-				{
-					return true;
-				}
-				else if (v1.minor < v2.minor)
-				{
-					return false;
-				}
-				else
-				{
-					if (v1.patch > v2.patch)
-					{
-						return true;
-					}
-					else if (v1.patch < v2.patch)
-					{
-						return false;
-					}
-					else
-					{
-						if (v1.build >= v2.build)
-						{
-							return true;
-						}
-					}
-				}
-			}
-
-			return false;
-		}
-
-		private static void DownloadGit()
-		{
-			var process = Process.Start("https://git-scm.com/downloads");
-			process.Dispose();
-		}
-
-		private static void DownloadGitLFS()
-		{
-			var process = Process.Start("https://git-lfs.github.com/");
-			process.Dispose();
-		}
-
-		private static void Client_DownloadStringCompleted(object sender, DownloadStringCompletedEventArgs e)
-		{
-			var checkForUpdatesCallback = (CheckForUpdatesCallbackMethod)e.UserState;
-
-			if (e.Error != null)
-			{
-				DebugLog.LogError("Failed to check for updates: " + e.Error.Message);
-				client.Dispose();
-				client = null;
-				if (checkForUpdatesCallback != null) checkForUpdatesCallback(UpdateCheckResult.CommonError);
-				return;
-			}
-
-			if (e.Cancelled)
-			{
-				DebugLog.LogError("Update check canceled!");
-				client.Dispose();
-				client = null;
-				if (checkForUpdatesCallback != null) checkForUpdatesCallback(UpdateCheckResult.CommonError);
-				return;
+				return UpdateCheckResult.GitNotInstalledError;
 			}
 
 			try
 			{
-				// check app version
-				bool canCheckAppVersion = true;
-				using (var reader = new StringReader(e.Result))
-				using (var xmlReader = new XmlTextReader(reader))
-				{
-					while (xmlReader.Read())
-					{
-						if (canCheckAppVersion && xmlReader.Name == "AppVersion")
-						{
-							canCheckAppVersion = false;
-							if (!IsValidVersion(VersionInfo.version, xmlReader.ReadInnerXml()))
-							{
-								DebugLog.LogWarning("Your 'Git-It-GUI' version is out of date.");
-								if (checkForUpdatesCallback != null) checkForUpdatesCallback(UpdateCheckResult.AppVersionOutOfDate);
-							}
-						}
-					}
-				}
-
-				if (checkForUpdatesCallback != null) checkForUpdatesCallback(UpdateCheckResult.Success);
+				const string url = "https://api.github.com/repos/reignstudios/Git-It-GUI/releases/latest";
+				using var request = new HttpRequestMessage(HttpMethod.Get, url);
+				request.Headers.UserAgent.ParseAdd($"Git-It-GUI/{VersionInfo.version}");
+				using var response = await client.SendAsync(request).ConfigureAwait(false);
+				response.EnsureSuccessStatusCode();
+				using var release = JsonDocument.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+				string tag = release.RootElement.GetProperty("tag_name").GetString();
+				if (!Version.TryParse(tag?.TrimStart('v'), out var latest))
+					return UpdateCheckResult.AppVersionParseError;
+				return latest > Version.Parse(VersionInfo.version) ? UpdateCheckResult.AppVersionOutOfDate : UpdateCheckResult.Success;
 			}
 			catch (Exception ex)
 			{
-				DebugLog.LogError("Failed to get version info!\nMake sure git and git-lfs are installed\nAlso make sure you're connected to the internet: \n\n" + ex.Message);
-				if (checkForUpdatesCallback != null) checkForUpdatesCallback(UpdateCheckResult.AppVersionParseError);
+				DebugLog.LogWarning("Update check failed: " + ex.Message);
+				return UpdateCheckResult.CommonError;
 			}
-			
-			client.Dispose();
-			client = null;
 		}
 	}
 }

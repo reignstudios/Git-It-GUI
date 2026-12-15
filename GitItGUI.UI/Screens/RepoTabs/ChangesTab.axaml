@@ -1,0 +1,190 @@
+<UserControl x:Class="GitItGUI.UI.Screens.RepoTabs.ChangesTab"
+             xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             d:DesignWidth="960" d:DesignHeight="480">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="DiffAdded">#116B33</SolidColorBrush>
+                    <SolidColorBrush x:Key="DiffRemoved">#BB2020</SolidColorBrush>
+                    <SolidColorBrush x:Key="DiffSection">#965100</SolidColorBrush>
+                    <SolidColorBrush x:Key="DiffMarker">#B60065</SolidColorBrush>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="DiffAdded">#84E6A1</SolidColorBrush>
+                    <SolidColorBrush x:Key="DiffRemoved">#FF9090</SolidColorBrush>
+                    <SolidColorBrush x:Key="DiffSection">#FFC373</SolidColorBrush>
+                    <SolidColorBrush x:Key="DiffMarker">#FF8ACC</SolidColorBrush>
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+            <ImageBrush x:Key="Checkerboard" Source="avares://GitItGUI.UI/Images/CheckPattern.png"
+                        TileMode="Tile" DestinationRect="0,0,24,24" Stretch="Fill"/>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <UserControl.Styles>
+        <Style Selector="Border.panel">
+            <Setter Property="BorderBrush" Value="{DynamicResource SystemControlForegroundBaseLowBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="5"/>
+            <Setter Property="Padding" Value="8"/>
+        </Style>
+        <Style Selector="TextBlock.heading">
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <Style Selector="Button.tool">
+            <Setter Property="Width" Value="28"/>
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="Button.action">
+            <Setter Property="Padding" Value="10,4"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="ListBoxItem">
+            <Setter Property="Padding" Value="4,2"/>
+            <Setter Property="MinHeight" Value="28"/>
+        </Style>
+        <Style Selector="Label.imageCaption">
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+            <Setter Property="VerticalAlignment" Value="Top"/>
+            <Setter Property="Background" Value="{DynamicResource SystemControlBackgroundAltHighBrush}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="6,2"/>
+        </Style>
+    </UserControl.Styles>
+
+    <Grid x:Name="changesGrid" Margin="6">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" MinWidth="230"/>
+            <ColumnDefinition Width="6"/>
+            <ColumnDefinition Width="*" MinWidth="390"/>
+        </Grid.ColumnDefinitions>
+        <Grid x:Name="stagingGrid">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" MinHeight="92"/>
+                <RowDefinition Height="6"/>
+                <RowDefinition Height="*" MinHeight="92"/>
+            </Grid.RowDefinitions>
+            <Border Classes="panel">
+                <Grid RowDefinitions="Auto,*" RowSpacing="6">
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
+                        <TextBlock Classes="heading" Text="Unstaged Changes"/>
+                        <Button x:Name="quickRefreshButton" Grid.Column="1" Classes="tool"
+                                ToolTip.Tip="Quick refresh changes" Click="quickRefreshButton_Click"
+                                Content="↻" FontSize="18"/>
+                        <Button Grid.Column="2" Classes="tool" Content="▼" FontSize="11"
+                                ToolTip.Tip="Unstaged actions" Click="ToolButton_Click">
+                            <Button.ContextMenu>
+                                <ContextMenu Placement="Bottom">
+                                    <MenuItem Header="Stage All" Click="stageAllMenuItem_Click"/>
+                                    <MenuItem Header="Stage Selected" Click="stageSelectedMenuItem_Click"/>
+                                    <MenuItem x:Name="resolveAllMenuItem" Header="Resolve All" Click="resolveAllMenuItem_Click" IsEnabled="False"/>
+                                    <Separator/>
+                                    <MenuItem Header="Revert All" Click="revertAllMenuItem_Click"/>
+                                    <MenuItem Header="Revert Selected" Click="revertSelectedMenuItem_Click"/>
+                                    <Separator/>
+                                    <MenuItem Header="Remove all untracked files" Click="cleanupAllMenuItem_Click"/>
+                                    <MenuItem Header="Remove selected untracked files" Click="cleanupSelectedMenuItem_Click"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
+                    </Grid>
+                    <ListBox x:Name="unstagedChangesListBox" Grid.Row="1" SelectionMode="Multiple"
+                             ScrollViewer.HorizontalScrollBarVisibility="Auto" SelectionChanged="ChangesSelectionChanged"/>
+                </Grid>
+            </Border>
+            <GridSplitter Grid.Row="1" ResizeDirection="Rows" HorizontalAlignment="Stretch"/>
+            <Border Grid.Row="2" Classes="panel">
+                <Grid RowDefinitions="Auto,*" RowSpacing="6">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Classes="heading" Text="Staged Changes"/>
+                        <Button Grid.Column="1" Classes="tool" Content="▼" FontSize="11"
+                                ToolTip.Tip="Staged actions" Click="ToolButton_Click">
+                            <Button.ContextMenu>
+                                <ContextMenu Placement="Bottom">
+                                    <MenuItem Header="Unstage All" Click="unstageAllMenuItem_Click"/>
+                                    <MenuItem Header="Unstage Selected" Click="unstageSelectedMenuItem_Click"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
+                    </Grid>
+                    <ListBox x:Name="stagedChangesListBox" Grid.Row="1" SelectionMode="Multiple"
+                             ScrollViewer.HorizontalScrollBarVisibility="Auto" SelectionChanged="ChangesSelectionChanged"/>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <GridSplitter Grid.Column="1" ResizeDirection="Columns" VerticalAlignment="Stretch"/>
+        <Grid x:Name="commitDiffGrid" Grid.Column="2">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" MinHeight="100"/>
+                <RowDefinition Height="6"/>
+                <RowDefinition Height="160" MinHeight="138"/>
+            </Grid.RowDefinitions>
+            <Border Classes="panel">
+                <Grid RowDefinitions="Auto,*" RowSpacing="6">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Classes="heading" Text="Changes Preview"/>
+                        <Button Grid.Column="1" Classes="tool" Content="▼" FontSize="11"
+                                ToolTip.Tip="Preview actions" Click="ToolButton_Click">
+                            <Button.ContextMenu>
+                                <ContextMenu Placement="Bottom">
+                                    <MenuItem Header="Preview in diff tool" Click="previewDiffMenuItem_Click"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
+                    </Grid>
+                    <ScrollViewer x:Name="previewScroll" Grid.Row="1" HorizontalScrollBarVisibility="Auto"
+                                  VerticalScrollBarVisibility="Auto">
+                        <SelectableTextBlock x:Name="previewTextBox" FontSize="13" TextWrapping="NoWrap"
+                                             FontFamily="Cascadia Mono,Consolas,Menlo,DejaVu Sans Mono,monospace"/>
+                    </ScrollViewer>
+                    <Grid x:Name="previewGrid" Grid.Row="1" RowDefinitions="*,*" RowSpacing="6" IsVisible="False">
+                        <Grid Background="{StaticResource Checkerboard}">
+                            <Image x:Name="oldImage" Stretch="Uniform"/>
+                            <Label x:Name="oldImageLabel" Classes="imageCaption" Foreground="{DynamicResource DiffRemoved}"/>
+                        </Grid>
+                        <Grid Grid.Row="1" Background="{StaticResource Checkerboard}">
+                            <Image x:Name="newImage" Stretch="Uniform"/>
+                            <Label x:Name="newImageLabel" Classes="imageCaption" Foreground="{DynamicResource DiffAdded}"/>
+                        </Grid>
+                    </Grid>
+                    <Grid x:Name="previewSingleGrid" Grid.Row="1" Background="{StaticResource Checkerboard}" IsVisible="False">
+                        <Image x:Name="previewImage" Stretch="Uniform"/>
+                    </Grid>
+                </Grid>
+            </Border>
+            <GridSplitter Grid.Row="1" ResizeDirection="Rows" HorizontalAlignment="Stretch"/>
+            <Border Grid.Row="2" Classes="panel">
+                <Grid RowDefinitions="Auto,*,Auto" RowSpacing="6">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Classes="heading" Text="Commit Message"/>
+                        <Button Grid.Column="1" Classes="tool" Content="▼" FontSize="11"
+                                ToolTip.Tip="Commit mode" Click="ToolButton_Click">
+                            <Button.ContextMenu>
+                                <ContextMenu Placement="Bottom">
+                                    <MenuItem Header="Enable Simple Mode" Click="simpleModeMenuItem_Click"/>
+                                    <MenuItem Header="Enable Advanced Mode" Click="advancedModeMenuItem_Click"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
+                    </Grid>
+                    <TextBox x:Name="commitMessageTextBox" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+                    <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="4">
+                        <Button x:Name="syncButton" Classes="action accent" Content="Sync" ToolTip.Tip="Sync changes with server" Click="syncButton_Click"/>
+                        <Button x:Name="commitAndPushButton" Grid.Column="1" Classes="action" Content="Commit &amp; Push" ToolTip.Tip="Commit and push changes to server" Click="commitAndPushButton_Click"/>
+                        <Button x:Name="commitButton" Grid.Column="3" Classes="action" Content="Commit" ToolTip.Tip="Commit changes to local repository" Click="commitButton_Click"/>
+                        <Button x:Name="pullButton" Grid.Column="4" Classes="action" Content="Pull" ToolTip.Tip="Pull changes from remote server" Click="pullButton_Click"/>
+                        <Button x:Name="pushButton" Grid.Column="5" Classes="action" Content="Push" ToolTip.Tip="Push changes to remote server" Click="pushButton_Click"/>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

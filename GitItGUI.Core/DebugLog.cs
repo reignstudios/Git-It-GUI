@@ -9,8 +9,8 @@ namespace GitItGUI.Core
 		public delegate void WriteCallbackMethod(string value);
 		public static event WriteCallbackMethod WriteCallback;
 
-		private static Stream stream;
-		private static StreamWriter writer;
+		private static readonly object gate = new();
+		private static TextWriter writer;
 
 		static DebugLog()
 		{
@@ -19,54 +19,37 @@ namespace GitItGUI.Core
 				string logDir = Path.Combine(PlatformInfo.appDataPath, Settings.appSettingsFolderName);
 				if (!Directory.Exists(logDir)) Directory.CreateDirectory(logDir);
 				string logFileName = Path.Combine(logDir, "logs.txt");
-				stream = new FileStream(logFileName, FileMode.Create, FileAccess.Write, FileShare.Read);
-				writer = new StreamWriter(stream);
+				writer = new StreamWriter(logFileName) { AutoFlush = true };
 			}
 			catch (Exception e)
 			{
+				writer = TextWriter.Null;
 				LogError("Failed to init debug log file: " + e.Message);
-				stream = new MemoryStream();
-				writer = new StreamWriter(stream);
 			}
 		}
 		
 		public static void Dispose()
 		{
-			if (stream != null)
+			lock (gate)
 			{
-				lock (stream)
-				{
-					writer.WriteLine("DebugLog disposed!");
-
-					writer.Flush();
-					stream.Flush();
-					writer.Close();
-					writer.Dispose();
-					stream.Close();
-					stream.Dispose();
-					stream = null;
-				}
+				writer?.Dispose();
+				writer = null;
+				WriteCallback = null;
 			}
 		}
 
 		private static void Write(string value)
 		{
-			if (stream == null) return;
-			lock (stream)
+			lock (gate)
 			{
-				if (stream == null) return;
+				if (writer == null) return;
 
 				#if DEBUG
 				Console.WriteLine(value);
 				#endif
 
-				if (writer != null)
-				{
-					writer.WriteLine(value);
-					writer.Flush();
-					stream.Flush();
-				}
-				if (WriteCallback != null) WriteCallback(value);
+				writer.WriteLine(value);
+				WriteCallback?.Invoke(value);
 			}
 		}
 

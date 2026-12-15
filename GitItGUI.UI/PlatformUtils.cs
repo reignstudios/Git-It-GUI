@@ -1,39 +1,30 @@
-﻿//using System.Windows.Forms;
-//using System.Windows.Interop;
-using WPFFolderBrowser;
+﻿using Avalonia.Platform.Storage;
+using System.Threading.Tasks;
 
 namespace GitItGUI.UI.Utils
 {
 	static class PlatformUtils
-    {
-		public static bool SelectFolder(out string folderPath)
+	{
+		public static async Task<string> SelectFolderAsync(string title)
 		{
-			// ==============================
-			// NOTE: keep this for legacy ref
-			// ==============================
-			/*var dlg = new FolderBrowserDialog();
-			var nativeWindow = new NativeWindow();
-			nativeWindow.AssignHandle(new WindowInteropHelper(MainWindow.singleton).Handle);
-			if (dlg.ShowDialog(nativeWindow) == DialogResult.OK)
+			var storage = MainWindow.singleton.StorageProvider;
+			if (!storage.CanPickFolder)
 			{
-				folderPath = dlg.SelectedPath;
-				return true;
+				MainWindow.singleton.ShowMessageOverlay("Select folder", "Folder selection is unavailable on this platform.");
+				return null;
 			}
 
-			folderPath = null;
-			return false;*/
-
-			using (var dlg = new WPFFolderBrowserDialog("Select Folder Test"))
+			var folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions
 			{
-				if (dlg.ShowDialog(MainWindow.singleton) == true)
-				{
-					folderPath = dlg.FileName;
-					return true;
-				}
-			}
+				Title = title,
+				AllowMultiple = false
+			});
+			if (folders.Count == 0) return null;
 
-			folderPath = null;
-			return false;
+			using var folder = folders[0];
+			string path = folder.TryGetLocalPath();
+			if (path == null) MainWindow.singleton.ShowMessageOverlay("Select folder", "Choose a local folder for the repository.");
+			return path;
 		}
 	}
 }

@@ -94,13 +94,13 @@ namespace GitItGUI.Core
 		internal static bool IsGitLFSPtr(string data)
 		{
 			if (data.Length >= 1024) return false;
-			var match = Regex.Match(data, @"version https://git-lfs.github.com/spec/v1.*oid sha256:.*size\s\n*", RegexOptions.Singleline);
-			return match.Success;
+			return Regex.IsMatch(data,
+				@"\Aversion https://git-lfs\.github\.com/spec/v1\r?\n(?:ext-[^\r\n]+\r?\n)*oid sha256:[a-f0-9]{64}\r?\nsize [0-9]+(?:\r?\n)?\z");
 		}
 
 		internal static bool IsGitLFSPtr(byte[] data)
 		{
-			return IsGitLFSPtr(Encoding.Default.GetString(data));
+			return IsGitLFSPtr(Encoding.UTF8.GetString(data));
 		}
 
 		internal static bool IsGitLFSPtr(StreamReader reader, out string ptr)
@@ -118,15 +118,8 @@ namespace GitItGUI.Core
 			{
 				if (!Directory.Exists(folderPath)) return false;
 
-				if (PlatformInfo.platform == Platforms.Windows)
-				{
-					Process.Start("explorer.exe", PlatformInfo.ConvertPathToPlatform(folderPath));
-					return true;
-				}
-				else
-				{
-					throw new Exception("Unsuported platform: " + PlatformInfo.platform);
-				}
+				Process.Start(new ProcessStartInfo(PlatformInfo.ConvertPathToPlatform(folderPath)) { UseShellExecute = true })?.Dispose();
+				return true;
 			}
 			catch (Exception ex)
 			{

@@ -20,39 +20,17 @@ namespace GitItGUI.Core
 
 		private bool RefreshBranches(bool isRefreshMode)
 		{
-			isEmpty = false;
-
 			try
 			{
-				// gather branches
-				BranchState[] bStates;
-				if (!repository.GetBrancheStates(out bStates)) throw new Exception(repository.lastError);
+				if (!repository.GetBrancheStates(out var bStates, out var rStates)) throw new Exception(repository.lastError);
+				var active = Array.Find(bStates, x => x.isActive);
+				if (active == null || active.isRemote) throw new Exception("Could not identify the current local HEAD.");
+
 				branchStates = bStates;
-
-				// check for new repo state
-				if (branchStates.Length == 0)
-				{
-					isEmpty = true;
-					activeBranch = null;
-					branchStates = null;
-					remoteStates = null;
-					DebugLog.LogWarning("New branch, nothing commit!");
-					return true;
-				}
-
-				// find active branch
-				activeBranch = Array.Find<BranchState>(branchStates, x => x.isActive);
-				if (activeBranch.isRemote)
-				{
-					DebugLog.LogError("Active repo branch cannot be a remote: " + activeBranch.fullname);
-					if (isRefreshMode) Environment.Exit(0);
-					else return false;
-				}
-
-				// gather remotes
-				RemoteState[] rStates;
-				if (!repository.GetRemoteStates(out rStates)) throw new Exception(repository.lastError);
 				remoteStates = rStates;
+				activeBranch = active;
+				// An orphan checkout may have no commits of its own in a non-empty repo.
+				isEmpty = active.isUnborn && bStates.Length == 1;
 			}
 			catch (Exception e)
 			{
@@ -72,22 +50,15 @@ namespace GitItGUI.Core
 				var nonActiveBranches = new List<BranchState>();
 				foreach (var branch in branchStates)
 				{
-					if (activeBranch.fullname != branch.fullname)
-					{
-						if (getRemotes)
-						{
-							nonActiveBranches.Add(branch);
-						}
-						else
-						{
-							if (!branch.isRemote) nonActiveBranches.Add(branch);
-						}
-					}
+					if (!branch.isActive && (getRemotes || !branch.isRemote)) nonActiveBranches.Add(branch);
 				}
 
 				return nonActiveBranches.ToArray();
 			}
 		}
+
+		private static string BranchReference(BranchState branch) =>
+			(branch.isRemote ? "refs/remotes/" : "refs/heads/") + branch.fullname;
 
 		public MergeResults MergeBranchIntoActive(BranchState srcBranch)
 		{
@@ -96,11 +67,11 @@ namespace GitItGUI.Core
 				MergeResults mergeResult;
 				try
 				{
-					if (!repository.MergeBranchIntoActive(srcBranch.fullname)) throw new Exception(repository.lastError);
-
-					bool yes;
-					if (!repository.ConflitedExist(out yes)) throw new Exception(repository.lastError);
-					mergeResult = yes ? MergeResults.Conflicts : MergeResults.Succeeded;
+					bool merged = repository.MergeBranchIntoActive(BranchReference(srcBranch));
+					string error = repository.lastError;
+					if (!repository.ConflitedExist(out bool conflicts)) throw new Exception(repository.lastError);
+					if (!merged && !conflicts) throw new Exception(error);
+					mergeResult = conflicts ? MergeResults.Conflicts : MergeResults.Succeeded;
 				}
 				catch (Exception e)
 				{
@@ -155,17 +126,8 @@ namespace GitItGUI.Core
 					if (!repository.CheckoutNewBranch(branchName)) throw new Exception(repository.lastError);
 
 					// push branch to remote
-					if (!string.IsNullOrEmpty(remoteName))
-					{
-						if (!repository.PushLocalBranchToRemote(branchName, remoteName))
-						{
-							//NOTE: this ignores false positive noise/errors that come from GitLab
-							if (!string.IsNullOrEmpty(repository.lastError) && !repository.lastError.Contains("To create a merge request for"))
-							{
-								throw new Exception(repository.lastError);
-							}
-						}
-					}
+					if (!string.IsNullOrEmpty(remoteName) && !repository.PushLocalBranchToRemote(branchName, remoteName))
+						throw new Exception(repository.lastError);
 				}
 				catch (Exception e)
 				{
@@ -245,7 +207,7 @@ namespace GitItGUI.Core
 				bool success = true;
 				try
 				{
-					if (!repository.SetActiveBranchTracking(srcRemoteBranch.fullname)) throw new Exception(repository.lastError);
+					if (!repository.SetActiveBranchTracking(BranchReference(srcRemoteBranch))) throw new Exception(repository.lastError);
 				}
 				catch (Exception e)
 				{
@@ -285,7 +247,7 @@ namespace GitItGUI.Core
 		{
 			lock (this)
 			{
-				if (activeBranch == null)
+				if (activeBranch == null || activeBranch.isHeadDetached || activeBranch.isUnborn)
 				{
 					yes = false;
 					return false;
@@ -303,7 +265,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Remove Branch Error: " + e.Message);
+					DebugLog.LogError("Failed to check upstream status: " + e.Message);
 					yes = false;
 					return false;
 				}

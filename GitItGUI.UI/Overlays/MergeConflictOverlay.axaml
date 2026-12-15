@@ -1,0 +1,34 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="GitItGUI.UI.Overlays.MergeConflictOverlay"
+             Background="#80000000" KeyboardNavigation.TabNavigation="Cycle">
+	<Border MaxWidth="540" VerticalAlignment="Center" Margin="16" Padding="20"
+	        Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
+	        BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="1" CornerRadius="8">
+		<StackPanel Spacing="16">
+			<StackPanel Orientation="Horizontal" Spacing="10">
+				<Image Source="avares://GitItGUI.UI/Images/UserTask.png" Width="28" Height="28"/>
+				<TextBlock Text="Resolve File" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+			</StackPanel>
+			<TextBox x:Name="filePathLabel" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="160"
+			         AutomationProperties.Name="Conflicted file" ContextFlyout="{x:Null}">
+				<TextBox.ContextMenu>
+					<ContextMenu>
+						<MenuItem Header="Open file" Click="openFileMenuItem_Click"/>
+						<MenuItem Header="Open file location" Click="openFileLocationMenuItem_Click"/>
+					</ContextMenu>
+				</TextBox.ContextMenu>
+			</TextBox>
+			<ProgressBar x:Name="progressBar" IsIndeterminate="True"/>
+			<WrapPanel x:Name="actions" HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="8">
+				<Button x:Name="cancelButton" Content="Cancel" Click="cancelButton_Click"/>
+				<Button x:Name="mergeToolButton" Content="Merge Tool" Click="mergeToolButton_Click"
+				        ToolTip.Tip="Open the external merge tool"/>
+				<Button Content="Use Theirs" Click="useTheirsButton_Click"
+				        ToolTip.Tip="Accept their changes for this file and discard yours"/>
+				<Button Content="Use Yours" Click="useOursButton_Click"
+				        ToolTip.Tip="Accept your changes for this file and discard theirs"/>
+			</WrapPanel>
+		</StackPanel>
+	</Border>
+</UserControl>

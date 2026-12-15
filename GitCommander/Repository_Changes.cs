@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.RegularExpressions;
@@ -28,7 +28,8 @@ namespace GitCommander
 	public enum FileConflictSources
 	{
 		Ours,
-		Theirs
+		Theirs,
+		Base
 	}
 
 	public enum FileConflictTypes
@@ -46,6 +47,8 @@ namespace GitCommander
 	public class FileState
 	{
 		public string filename {get; internal set;}
+		public string originalFilename {get; internal set;}
+		public bool isUntracked {get; internal set;}
 		public FileStates state {get; internal set;}
 		public FileConflictTypes conflictType {get; internal set;}
 		public bool isLFS {get; internal set;}
@@ -133,428 +136,283 @@ namespace GitCommander
 
 	public partial class Repository
 	{
-		public bool Stage(string filename)
+		public bool GetFileStates(out FileState[] fileStates, bool getLFSState)
 		{
 			lock (this)
 			{
-				return SimpleGitInvoke(string.Format("add \"{0}\"", filename));
-			}
-		}
-
-		public bool StageAll()
-		{
-			lock (this)
-			{
-				return SimpleGitInvoke("add -A");
-			}
-		}
-
-		public bool Unstage(string filename)
-		{
-			lock (this)
-			{
-				return SimpleGitInvoke(string.Format("reset \"{0}\"", filename));
-			}
-		}
-
-		public bool UnstageAll()
-		{
-			lock (this)
-			{
-				return SimpleGitInvoke("reset");
-			}
-		}
-
-		public bool RevertFile(string activeBranch, string filename)
-		{
-			lock (this)
-			{
-				return SimpleGitInvoke(string.Format("checkout {0} -- \"{1}\"", activeBranch, filename));
-			}
-		}
-
-		public bool RevertAllChanges()
-		{
-			lock (this)
-			{
-				return SimpleGitInvoke("reset --hard");
-			}
-		}
-		
-		private bool ParseFileState(string line, ref int mode, List<FileState> states, List<string> lfsExts)
-		{
-			bool addState(string type, FileStates stateType, FileConflictTypes conflictType = FileConflictTypes.None)
-			{
-				if (line.Contains(type))
+				fileStates = null;
+				if (Execute(["status", "--porcelain=v2", "-z", "--untracked-files=all"], raw: true) != 0)
+					return false;
+				try
 				{
-					var match = Regex.Match(line, type + @"\s*(.*)");
-					if (match.Success)
+					var states = ParseStatus(lastResult);
+					if (getLFSState && states.Length != 0)
 					{
-						// get common filename
-						string filePath = match.Groups[1].Value;
-
-						// parse submodule filename
-						bool isSubmodule = false;
-						match = Regex.Match(filePath, @"(.*)\s\((.*)\)");
-						if (match.Success)
-						{
-							filePath = match.Groups[1].Value;
-							isSubmodule = match.Groups[2].Value.Contains("content");
-						}
-
-						// parse extended filename
-						if ((stateType & FileStates.Copied) != 0 || (stateType & FileStates.RenamedInIndex) != 0 || (stateType & FileStates.RenamedInWorkdir) != 0)
-						{
-							match = Regex.Match(filePath, @"(.*)\s->\s(.*)");
-							if (match.Success) filePath = match.Groups[2].Value;
-							else throw new Exception("Failed to parse copied or renamed status type");
-						}
-						
-						if (states != null && states.Exists(x => x.filename == filePath))
-						{
-							var state = states.Find(x => x.filename == filePath);
-							state.state |= stateType;
-							return true;
-						}
-						else
-						{
-							var ext = Path.GetExtension(filePath);
-							var state = new FileState()
-							{
-								filename = filePath,
-								state = stateType,
-								conflictType = conflictType,
-								isSubmodule = isSubmodule,
-								isLFS = lfsExts.Contains(ext)
-							};
-							
-							states.Add(state);
-							return true;
-						}
+						// Ask Git to evaluate actual attributes, including overrides and nested rules.
+						string paths = string.Join('\0', Array.ConvertAll(states, s => s.filename)) + '\0';
+						if (Execute(["check-attr", "-z", "--stdin", "filter"], input: paths, raw: true) != 0)
+							return false;
+						var fields = lastResult.Split('\0');
+						if (fields.Length != states.Length * 3 + 1) throw new FormatException("Invalid check-attr output.");
+						for (int i = 0; i < states.Length; ++i)
+							states[i].isLFS = fields[i * 3 + 2] == "lfs";
 					}
+					fileStates = states;
+					return true;
 				}
-				
-				return false;
-			}
-			
-			// gather normal files
-			switch (line)
-			{
-				case "Changes to be committed:": mode = 0; return true;
-				case "Changes not staged for commit:": mode = 1; return true;
-				case "Unmerged paths:": mode = 2; return true;
-				case "Untracked files:": mode = 3; return true;
-			}
-			
-			bool pass = false;
-			if (mode == 0)
-			{
-				pass = addState("\tnew file:", FileStates.NewInIndex);
-				if (!pass) pass = addState("\tmodified:", FileStates.ModifiedInIndex);
-				if (!pass) pass = addState("\tdeleted:", FileStates.DeletedFromIndex);
-				if (!pass) pass = addState("\ttypechange:", FileStates.TypeChangeInIndex);
-				if (!pass) pass = addState("\trenamed:", FileStates.RenamedInIndex);
-				if (!pass) pass = addState("\tcopied:", FileStates.Copied | FileStates.NewInIndex);
-			}
-			else if (mode == 1)
-			{
-				pass = addState("\tmodified:", FileStates.ModifiedInWorkdir);
-				if (!pass) pass = addState("\tdeleted:", FileStates.DeletedFromWorkdir);
-				if (!pass) pass = addState("\ttypechange:", FileStates.TypeChangeInWorkdir);
-				if (!pass) pass = addState("\trenamed:", FileStates.RenamedInWorkdir);
-				if (!pass) pass = addState("\tcopied:", FileStates.Copied | FileStates.NewInWorkdir);
-				if (!pass) pass = addState("\tnew file:", FileStates.NewInWorkdir);// call this just in case (should be done in untracked)
-			}
-			else if (mode == 2)
-			{
-				pass = addState("\tboth modified:", FileStates.Conflicted, FileConflictTypes.Changes);
-				if (!pass) pass = addState("\tdeleted by us:", FileStates.Conflicted, FileConflictTypes.DeletedByUs);
-				if (!pass) pass = addState("\tdeleted by them:", FileStates.Conflicted, FileConflictTypes.DeletedByThem);
-				if (!pass) pass = addState("\tboth deleted:", FileStates.Conflicted, FileConflictTypes.DeletedByBoth);
-				if (!pass) pass = addState("\tadded by us:", FileStates.Conflicted, FileConflictTypes.AddedByUs);
-				if (!pass) pass = addState("\tadded by them:", FileStates.Conflicted, FileConflictTypes.AddedByThem);
-				if (!pass) pass = addState("\tboth added:", FileStates.Conflicted, FileConflictTypes.AddedByBoth);
-			}
-			else if (mode == 3)
-			{
-				pass = addState("\t", FileStates.NewInWorkdir);
-			}
-
-			if (!pass)
-			{
-				var match = Regex.Match(line, @"\t(.*):");
-				if (match.Success)
+				catch (FormatException ex)
 				{
-					RunExeDebugLineCallback?.Invoke("ERROR: Failed to parse status for state: " + line);
+					lastError = ex.Message;
 					return false;
 				}
 			}
-
-			return true;
 		}
 
 		public bool GetFileState(string filename, out FileState fileState, bool getLFSState)
 		{
-			var states = new List<FileState>();
-			var lfsExts = new List<string>();
-			int mode = -1;
-			bool failedToParse = false;
-			void stdCallback(string line)
-			{
-				if (!ParseFileState(line, ref mode, states, lfsExts)) failedToParse = true;
-			}
-
-			lock (this)
-			{
-				if (getLFSState && lfs.isEnabled)
-				{
-					if (!lfs.GetTrackedExts(out lfsExts))
-					{
-						fileState = null;
-						return false;
-					}
-				}
-
-				var result = RunExe("git", string.Format("status -u \"{0}\"", filename), stdCallback:stdCallback);
-				lastResult = result.output;
-				lastError = result.errors;
-				if (!string.IsNullOrEmpty(lastError))
-				{
-					fileState = null;
-					return false;
-				}
-
-				if (failedToParse)
-				{
-					fileState = null;
-					return false;
-				}
-			
-				if (states.Count != 0)
-				{
-					fileState = states[0];
-					return true;
-				}
-				else
-				{
-					fileState = null;
-					return false;
-				}
-			}
+			// Filtering by path in Git would turn renames into additions/deletions.
+			fileState = GetFileStates(out var states, getLFSState)
+				? Array.Find(states, s => s.filename == filename) : null;
+			return fileState != null;
 		}
 
-		public bool GetFileStates(out FileState[] fileStates, bool getLFSState)
+		internal static FileState[] ParseStatus(string output)
 		{
-			var states = new List<FileState>();
-			var lfsExts = new List<string>();
-			int mode = -1;
-			bool failedToParse = false;
-			void stdCallback(string line)
+			var records = output.Split('\0');
+			if (records[^1].Length != 0) throw new FormatException("Truncated Git status output.");
+			var states = new Dictionary<string, FileState>(StringComparer.Ordinal);
+			for (int i = 0; i < records.Length - 1; ++i)
 			{
-				if (!ParseFileState(line, ref mode, states, lfsExts)) failedToParse = true;
-			}
-
-			lock (this)
-			{
-				if (getLFSState && lfs.isEnabled)
+				var record = records[i];
+				if (record.Length < 3 || record[1] != ' ') throw new FormatException("Malformed Git status record.");
+				// Split only the fixed fields. A path can start with spaces or contain newlines.
+				int count = record[0] switch
 				{
-					if (!lfs.GetTrackedExts(out lfsExts))
+					'1' => 9, '2' => 10, 'u' => 11, '?' or '!' => 2,
+					_ => throw new FormatException("Unknown Git status record.")
+				};
+				var fields = record.Split(' ', count);
+				if (fields.Length != count || fields[^1].Length == 0) throw new FormatException("Missing Git status path.");
+				string path = fields[^1];
+				// A staged removal with a recreated working copy has two records.
+				if (!states.TryGetValue(path, out var file))
+					states[path] = file = new FileState { filename = path };
+				if (record[0] == '?')
+				{
+					file.state |= FileStates.NewInWorkdir;
+					file.isUntracked = true;
+					continue;
+				}
+				if (record[0] == '!')
+				{
+					file.state |= FileStates.Ignored;
+					continue;
+				}
+				var xy = fields[1];
+				if (xy.Length != 2) throw new FormatException("Invalid Git status flags.");
+				file.isSubmodule = fields[2].StartsWith('S');
+				if (record[0] == 'u')
+				{
+					file.state |= FileStates.Conflicted;
+					file.conflictType = xy switch
 					{
-						fileStates = null;
-						return false;
-					}
+						"DD" => FileConflictTypes.DeletedByBoth,
+						"AU" => FileConflictTypes.AddedByUs,
+						"UD" => FileConflictTypes.DeletedByThem,
+						"UA" => FileConflictTypes.AddedByThem,
+						"DU" => FileConflictTypes.DeletedByUs,
+						"AA" => FileConflictTypes.AddedByBoth,
+						"UU" => FileConflictTypes.Changes,
+						_ => throw new FormatException($"Unknown conflict type: {xy}")
+					};
+					continue;
 				}
-
-				var result = RunExe("git", "status -u", stdCallback:stdCallback);
-				lastResult = result.output;
-				lastError = result.errors;
-				if (!string.IsNullOrEmpty(lastError))
+				file.state |= ParseFlag(xy[0], true) | ParseFlag(xy[1], false);
+				if (record[0] == '2')
 				{
-					fileStates = null;
-					return false;
+					if (++i >= records.Length - 1 || records[i].Length == 0)
+						throw new FormatException("Missing rename/copy source path.");
+					file.originalFilename = records[i];
 				}
-
-				if (failedToParse)
-				{
-					fileStates = null;
-					return false;
-				}
-
-				fileStates = states.ToArray();
-				return true;
 			}
+			return [.. states.Values];
+		}
+
+		private static FileStates ParseFlag(char flag, bool staged) => flag switch
+		{
+			'.' => FileStates.Unaltered,
+			'M' => staged ? FileStates.ModifiedInIndex : FileStates.ModifiedInWorkdir,
+			'A' => staged ? FileStates.NewInIndex : FileStates.NewInWorkdir,
+			'D' => staged ? FileStates.DeletedFromIndex : FileStates.DeletedFromWorkdir,
+			'R' => staged ? FileStates.RenamedInIndex : FileStates.RenamedInWorkdir,
+			'T' => staged ? FileStates.TypeChangeInIndex : FileStates.TypeChangeInWorkdir,
+			'C' => FileStates.Copied | (staged ? FileStates.NewInIndex : FileStates.NewInWorkdir),
+			_ => throw new FormatException($"Unknown Git status flag: {flag}")
+		};
+
+		public bool Stage(string filename)
+		{
+			lock (this) return Git("--literal-pathspecs", "add", "--", filename);
+		}
+
+		public bool StageAll()
+		{
+			lock (this) return Git("add", "-A");
+		}
+
+		public bool Unstage(string filename, string renameSource = null)
+		{
+			lock (this) return renameSource == null
+				? Git("--literal-pathspecs", "reset", "--", filename)
+				: Git("--literal-pathspecs", "reset", "--", filename, renameSource);
+		}
+
+		public bool UnstageAll()
+		{
+			lock (this) return Git("reset");
+		}
+
+		public bool RevertFile(string filename)
+		{
+			lock (this) return Git("--literal-pathspecs", "checkout", "--", filename);
+		}
+
+		public bool RevertAllChanges()
+		{
+			lock (this) return Git("reset", "--hard");
 		}
 
 		public bool ConflitedExist(out bool yes)
 		{
-			bool conflictExist = false;
-			void stdCallback(string line)
-			{
-				if (line.StartsWith("warning:")) return;
-				if (line.StartsWith("The file will have its original line endings in your working directory.")) return;
-				conflictExist = true;
-			}
-
 			lock (this)
 			{
-				var result = RunExe("git", "diff --name-only --diff-filter=U", null, stdCallback:stdCallback);
-				lastResult = result.output;
-				lastError = result.errors;
-			
-				yes = conflictExist;
-				return string.IsNullOrEmpty(lastError);
-			}
-		}
-
-		public bool SaveOriginalFile(string filename, out string savedFilename)
-		{
-			lock (this)
-			{
-				savedFilename = filename + ".orig";
-				var result = RunExe("git", string.Format("show HEAD:\"{0}\"", filename), stdOutToFilePath:savedFilename);
-				lastResult = result.output;
-				lastError = result.errors;
-
-				return string.IsNullOrEmpty(lastError);
-			}
-		}
-
-		public bool SaveOriginalFile(string filename, Stream stream)
-		{
-			lock (this)
-			{
-				var result = RunExe("git", string.Format("show HEAD:\"{0}\"", filename), stdOutToStream:stream);
-				lastResult = result.output;
-				lastError = result.errors;
-
-				return string.IsNullOrEmpty(lastError);
-			}
-		}
-
-		public bool SaveConflictedFile(string filename, FileConflictSources source, out string savedFilename)
-		{
-			lock (this)
-			{
-				string sourceName = source == FileConflictSources.Ours ? "ORIG_HEAD" : "MERGE_HEAD";
-				savedFilename = filename + (source == FileConflictSources.Ours ? ".ours" : ".theirs");
-				var result = RunExe("git", string.Format("show {1}:\"{0}\"", filename, sourceName), stdOutToFilePath:savedFilename);
-				lastResult = result.output;
-				lastError = result.errors;
-
-				return string.IsNullOrEmpty(lastError);
-			}
-		}
-
-		public bool SaveConflictedFile(string filename, FileConflictSources source, Stream stream)
-		{
-			lock (this)
-			{
-				string sourceName = source == FileConflictSources.Ours ? "ORIG_HEAD" : "MERGE_HEAD";
-				var result = RunExe("git", string.Format("show {1}:\"{0}\"", filename, sourceName), stdOutToStream:stream);
-				lastResult = result.output;
-				lastError = result.errors;
-
-				return string.IsNullOrEmpty(lastError);
-			}
-		}
-
-		public bool CheckoutConflictedFile(string filename, FileConflictSources source)
-		{
-			lock (this)
-			{
-				string sourceName = source == FileConflictSources.Ours ? "--ours" : "--theirs";
-				return SimpleGitInvoke(string.Format("checkout {1} \"{0}\"", filename, sourceName));
-			}
-		}
-
-		public bool RemoveFile(string filename)
-		{
-			lock (this)
-			{
-				return SimpleGitInvoke(string.Format("rm \"{0}\"", filename));
+				bool success = Execute(["ls-files", "-u", "-z"], raw: true) == 0;
+				yes = success && lastResult.Length > 0;
+				return success;
 			}
 		}
 
 		public bool CompletedMergeCommitPending(out bool yes)
 		{
-			bool mergeCommitPending = false;
-			void stdCallback(string line)
-			{
-				if (line == "All conflicts fixed but you are still merging.") mergeCommitPending = true;
-			}
-
 			lock (this)
 			{
-				var result = RunExe("git", "status", null, stdCallback:stdCallback);
-				lastResult = result.output;
-				lastError = result.errors;
-			
-				yes = mergeCommitPending;
-				return string.IsNullOrEmpty(lastError);
+				yes = false;
+				if (!File.Exists(Path.Combine(gitDirectory, "MERGE_HEAD"))) return true;
+				if (!ConflitedExist(out var conflicts)) return false;
+				yes = !conflicts;
+				return true;
 			}
+		}
+
+		private bool SaveBlob(string spec, string filename, out string savedFilename)
+		{
+			// Never overwrite an existing user file with a .orig/.ours/.theirs suffix.
+			savedFilename = Path.Combine(Path.GetTempPath(), $"GitItGUI-{Guid.NewGuid():N}{Path.GetExtension(filename)}");
+			try
+			{
+				using var stream = new FileStream(savedFilename, FileMode.CreateNew, FileAccess.Write);
+				if (Execute(["show", spec], destination: stream) == 0) return true;
+			}
+			catch (IOException ex)
+			{
+				lastError = ex.Message;
+				return false;
+			}
+			File.Delete(savedFilename);
+			return false;
+		}
+
+		public bool SaveOriginalFile(string filename, out string savedFilename)
+		{
+			lock (this) return SaveBlob("HEAD:" + filename, filename, out savedFilename);
+		}
+
+		public bool SaveOriginalFile(string filename, Stream stream, bool fromIndex = false)
+		{
+			lock (this) return Execute(["show", (fromIndex ? ":0:" : "HEAD:") + filename], destination: stream) == 0;
+		}
+
+		private static string ConflictSpec(string filename, FileConflictSources source) =>
+			(source switch
+			{
+				FileConflictSources.Base => ":1:",
+				FileConflictSources.Ours => ":2:",
+				FileConflictSources.Theirs => ":3:",
+				_ => throw new ArgumentOutOfRangeException(nameof(source))
+			}) + filename;
+
+		public bool SaveConflictedFile(string filename, FileConflictSources source, out string savedFilename)
+		{
+			lock (this) return SaveBlob(ConflictSpec(filename, source), filename, out savedFilename);
+		}
+
+		public bool SaveConflictedFile(string filename, FileConflictSources source, Stream stream)
+		{
+			lock (this) return Execute(["show", ConflictSpec(filename, source)], destination: stream) == 0;
+		}
+
+		public bool CheckoutConflictedFile(string filename, FileConflictSources source)
+		{
+			lock (this) return Git("--literal-pathspecs", "checkout",
+				source == FileConflictSources.Ours ? "--ours" : "--theirs", "--", filename);
+		}
+
+		public bool RemoveFile(string filename)
+		{
+			lock (this) return Git("--literal-pathspecs", "rm", "--", filename);
 		}
 
 		public bool InitPullSubmodules()
 		{
-			lock (this)
-			{
-				return SimpleGitInvoke("submodule update --init --recursive");
-			}
+			lock (this) return Git("submodule", "update", "--init", "--recursive");
 		}
 
 		public bool PullSubmodules()
 		{
-			lock (this)
-			{
-				return SimpleGitInvoke("submodule update --recursive");
-			}
+			lock (this) return Git("submodule", "update", "--recursive");
 		}
 
 		public bool Fetch()
 		{
-			lock (this)
-			{
-				return SimpleGitInvoke("fetch");
-			}
+			lock (this) return Git("fetch");
 		}
 
 		public bool Fetch(string remote, string branch)
 		{
-			lock (this)
-			{
-				return SimpleGitInvoke(string.Format("fetch {0} {1}", remote, branch));
-			}
+			lock (this) return Git("fetch", "--", remote, branch);
 		}
 
 		public bool Pull()
 		{
-			lock (this)
-			{
-				return SimpleGitInvoke("pull");
-			}
+			lock (this) return Git("pull");
 		}
 
 		public bool Push()
 		{
-			lock (this)
-			{
-				return SimpleGitInvoke("push");
-			}
+			lock (this) return Git("push");
 		}
-		
-		public bool Commit(string message)
+
+		public bool Commit(string message, string onlyPath = null)
 		{
 			lock (this)
 			{
-				return SimpleGitInvoke(string.Format("commit -m \"{0}\"", message));
+				string[] args = onlyPath == null ? ["commit", "-F", "-"]
+					: ["--literal-pathspecs", "commit", "-F", "-", "--only", "--", onlyPath];
+				return Execute(args, input: message) == 0;
 			}
 		}
 
-		public bool GetDiff(string filename, out string diff)
+		public bool GetDiff(string filename, out string diff, bool? staged = null, string renameSource = null)
 		{
 			lock (this)
 			{
-				bool result = SimpleGitInvoke(string.Format("diff HEAD \"{0}\"", filename));
+				var args = new List<string> { "--literal-pathspecs", "diff", "--no-color", "--no-ext-diff" };
+				if (staged == true) args.Add("--cached");
+				else if (staged == null) args.Add("HEAD");
+				args.Add("--");
+				args.Add(filename);
+				if (renameSource != null) args.Add(renameSource);
+				bool result = Git(args.ToArray());
 				diff = lastResult;
 				return result;
 			}
