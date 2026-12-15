@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Headless" Version="12.2.2" />
+    <ProjectReference Include="../GitItGUI.UI/GitItGUI.UI.csproj" />
+    <Compile Include="../GitCommander.Tests/TestRepo.cs" Link="TestRepo.cs" />
+  </ItemGroup>
+</Project>

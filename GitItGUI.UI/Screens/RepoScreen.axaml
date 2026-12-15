@@ -4,7 +4,7 @@
              x:Class="GitItGUI.UI.Screens.RepoScreen">
   <Grid RowDefinitions="Auto,*" Margin="16,12,16,16">
     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
-      <Button Content="Home" Click="backButton_Click" ToolTip.Tip="Close repository"/>
+      <Button x:Name="stopButton" Content="Cancel" IsVisible="False" Click="CancelClick"/>
       <TextBlock x:Name="repoTitleTextBlock" Grid.Column="1" FontWeight="SemiBold" FontSize="16"
                  TextTrimming="CharacterEllipsis" VerticalAlignment="Center" HorizontalAlignment="Center"/>
       <Button Grid.Column="2" Content="Refresh" Click="refreshButton_Click"/>
@@ -16,7 +16,7 @@
       <TabItem Header="Branches">
         <tabs:BranchesTab x:Name="branchesTab"/>
       </TabItem>
-      <TabItem Header="History">
+      <TabItem Header="History" x:Name="historyTabItem">
         <tabs:HistoryTab x:Name="historyTab"/>
       </TabItem>
       <TabItem Header="Terminal" x:Name="terminalTabItem">

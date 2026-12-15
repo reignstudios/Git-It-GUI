@@ -1,7 +1,205 @@
 ﻿<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:GitItGUI.UI.Screens.RepoTabs"
+             xmlns:git="using:GitCommander"
              x:Class="GitItGUI.UI.Screens.RepoTabs.HistoryTab">
-	<Button x:Name="historyButton" Classes="accent" Content="Open History Tool"
-	        HorizontalAlignment="Center" VerticalAlignment="Center"
-	        Margin="12" Padding="18,10" Click="historyButton_Click"/>
+	<UserControl.Styles>
+		<Style Selector="Border.panel">
+			<Setter Property="BorderBrush" Value="{DynamicResource SystemControlForegroundBaseLowBrush}"/>
+			<Setter Property="BorderThickness" Value="1"/>
+			<Setter Property="CornerRadius" Value="5"/>
+			<Setter Property="ClipToBounds" Value="True"/>
+		</Style>
+		<Style Selector="Border.heading">
+			<Setter Property="Background" Value="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"/>
+			<Setter Property="Padding" Value="10,6"/>
+			<Setter Property="MinHeight" Value="32"/>
+		</Style>
+		<Style Selector="TextBlock.cell">
+			<Setter Property="VerticalAlignment" Value="Center"/>
+			<Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+			<Setter Property="MaxLines" Value="1"/>
+		</Style>
+		<Style Selector="TextBlock.label">
+			<Setter Property="FontWeight" Value="SemiBold"/>
+			<Setter Property="FontSize" Value="13"/>
+		</Style>
+		<Style Selector="Border.refs">
+			<Setter Property="Background" Value="#276B90C9"/>
+			<Setter Property="CornerRadius" Value="4"/>
+			<Setter Property="Padding" Value="6,2"/>
+			<Setter Property="Margin" Value="0,0,7,0"/>
+			<Setter Property="MaxWidth" Value="190"/>
+			<Setter Property="VerticalAlignment" Value="Center"/>
+		</Style>
+		<Style Selector="Border.refs.head">
+			<Setter Property="Background" Value="#4436B178"/>
+		</Style>
+		<Style Selector="ListBox">
+			<Setter Property="Padding" Value="0"/>
+			<Setter Property="BorderThickness" Value="0"/>
+			<Setter Property="Background" Value="Transparent"/>
+		</Style>
+		<!-- Adjacent graph segments meet at the exact item boundary. -->
+		<Style Selector="ListBoxItem">
+			<Setter Property="MinHeight" Value="0"/>
+			<Setter Property="Margin" Value="0"/>
+			<Setter Property="Template">
+				<ControlTemplate>
+					<ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+					                  ContentTemplate="{TemplateBinding ContentTemplate}" Background="Transparent"
+					                  HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+				</ControlTemplate>
+			</Setter>
+		</Style>
+		<Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+			<Setter Property="Background" Value="{DynamicResource SystemControlForegroundBaseLowBrush}"/>
+		</Style>
+		<Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+			<Setter Property="Background" Value="#394A96E6"/>
+		</Style>
+		<Style Selector="Border.added">
+			<Setter Property="Background" Value="#3034AE69"/>
+		</Style>
+		<Style Selector="Border.removed">
+			<Setter Property="Background" Value="#30EE5656"/>
+		</Style>
+		<Style Selector="Border.hunk">
+			<Setter Property="Background" Value="#28668DE3"/>
+		</Style>
+	</UserControl.Styles>
+
+	<Grid Margin="6" RowDefinitions="Auto,*" RowSpacing="8">
+		<Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="8">
+			<ComboBox x:Name="scope" SelectedIndex="0" SelectionChanged="ScopeChanged"
+			          AutomationProperties.Name="History scope">
+				<ComboBoxItem Content="All refs"/>
+				<ComboBoxItem Content="Current branch"/>
+			</ComboBox>
+			<Button x:Name="clearFile" Content="← Repository" Click="ClearFileClick" IsVisible="False"/>
+			<Grid Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+				<TextBlock x:Name="fileScope" Classes="cell label" IsVisible="False"/>
+				<TextBlock x:Name="countLabel" Grid.Column="1" Classes="cell" Opacity="0.75"/>
+			</Grid>
+			<TextBox Grid.Column="2" x:Name="search" Width="233" PlaceholderText="Find in loaded commits"
+			         ToolTip.Tip="Message, author, branch, tag or commit ID · Enter to find next" KeyDown="SearchKeyDown"/>
+			<Button Grid.Column="3" Content="Find next" Click="FindClick"/>
+			<Button Grid.Column="4" x:Name="more" Content="Load more" IsEnabled="False" Click="MoreClick"/>
+		</Grid>
+		<Grid Grid.Row="1">
+			<Grid.RowDefinitions>
+				<RowDefinition Height="*" MinHeight="100"/>
+				<RowDefinition Height="6"/>
+				<RowDefinition Height="*" MinHeight="195"/>
+			</Grid.RowDefinitions>
+			<Border Classes="panel">
+				<Grid RowDefinitions="Auto,*">
+					<Border Classes="heading">
+						<Grid ColumnDefinitions="*,145,138,95" ColumnSpacing="8">
+							<TextBlock Classes="cell label" Text="Commit"/>
+							<TextBlock Grid.Column="1" Classes="cell label" Text="Author"/>
+							<TextBlock Grid.Column="2" Classes="cell label" Text="Date (local)"/>
+							<TextBlock Grid.Column="3" Classes="cell label" Text="ID"/>
+						</Grid>
+					</Border>
+					<ListBox Grid.Row="1" x:Name="commitsList" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+					         SelectionChanged="CommitChanged">
+						<ListBox.ItemTemplate>
+							<DataTemplate x:DataType="local:HistoryRow" x:CompileBindings="True">
+								<Grid ColumnDefinitions="*,145,138,95" ColumnSpacing="8" Height="31" Margin="10,0">
+									<Grid ColumnDefinitions="Auto,Auto,*">
+										<local:HistoryGraph Width="{Binding GraphWidth}" IsHitTestVisible="False"/>
+										<Border Grid.Column="1" Classes="refs" Classes.head="{Binding IsHead}"
+										        IsVisible="{Binding HasRefs}" ToolTip.Tip="{Binding Commit.Refs}">
+											<TextBlock Text="{Binding Commit.Refs}" Classes="cell label"/>
+										</Border>
+										<TextBlock Grid.Column="2" Text="{Binding Commit.Subject}" Classes="cell"
+										           ToolTip.Tip="{Binding Commit.Subject}"/>
+									</Grid>
+									<TextBlock Grid.Column="1" Text="{Binding Commit.Author}" Classes="cell"
+									           ToolTip.Tip="{Binding Commit.Email}"/>
+									<TextBlock Grid.Column="2" Text="{Binding LocalDate}" Classes="cell" FontSize="13"/>
+									<TextBlock Grid.Column="3" Text="{Binding ShortId}" Classes="cell" FontSize="13"
+									           FontFamily="Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace"/>
+								</Grid>
+							</DataTemplate>
+						</ListBox.ItemTemplate>
+					</ListBox>
+					<TextBlock Grid.Row="1" x:Name="historyStatus" HorizontalAlignment="Center" VerticalAlignment="Center"
+					           TextWrapping="Wrap" Margin="18"/>
+				</Grid>
+			</Border>
+			<GridSplitter Grid.Row="1" ResizeDirection="Rows" HorizontalAlignment="Stretch"/>
+			<Grid Grid.Row="2">
+				<Grid.ColumnDefinitions>
+					<ColumnDefinition Width="2*" MinWidth="255"/>
+					<ColumnDefinition Width="6"/>
+					<ColumnDefinition Width="3*" MinWidth="260"/>
+				</Grid.ColumnDefinitions>
+				<Grid>
+					<Grid.RowDefinitions>
+						<RowDefinition Height="*" MinHeight="55"/>
+						<RowDefinition Height="6"/>
+						<RowDefinition Height="*" MinHeight="72"/>
+					</Grid.RowDefinitions>
+					<Border Classes="panel">
+						<ScrollViewer x:Name="detailsScroll" Padding="10,6">
+							<StackPanel Spacing="4">
+								<SelectableTextBlock x:Name="commitId" FontSize="12"
+								                     FontFamily="Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace"
+								                     TextWrapping="Wrap"/>
+								<SelectableTextBlock x:Name="commitAuthor" FontSize="13" Opacity="0.8" TextWrapping="Wrap"/>
+								<SelectableTextBlock x:Name="commitMessage" TextWrapping="Wrap"/>
+							</StackPanel>
+						</ScrollViewer>
+					</Border>
+					<GridSplitter Grid.Row="1" ResizeDirection="Rows" HorizontalAlignment="Stretch"/>
+					<Border Grid.Row="2" Classes="panel">
+						<Grid RowDefinitions="Auto,*">
+							<Border Classes="heading" Padding="10,3">
+								<Grid ColumnDefinitions="*,Auto">
+									<TextBlock x:Name="filesTitle" Classes="cell label" Text="Changed files"/>
+									<Button x:Name="openFile" Grid.Column="1" Content="File history" Click="FileClick"
+									        IsEnabled="False" MinHeight="24" FontSize="12" Padding="8,2"
+									        ToolTip.Tip="Follow this path from HEAD, including renames"/>
+								</Grid>
+							</Border>
+							<ListBox Grid.Row="1" x:Name="filesList" SelectionChanged="FileChanged"
+							         ScrollViewer.HorizontalScrollBarVisibility="Auto">
+								<ListBox.ItemTemplate>
+									<DataTemplate x:DataType="git:HistoryFile" x:CompileBindings="True">
+										<Grid ColumnDefinitions="24,*" Margin="10,4">
+											<TextBlock Text="{Binding Status}" FontWeight="SemiBold" Opacity="0.75"/>
+											<TextBlock Grid.Column="1" Text="{Binding DisplayPath}"/>
+										</Grid>
+									</DataTemplate>
+								</ListBox.ItemTemplate>
+							</ListBox>
+						</Grid>
+					</Border>
+				</Grid>
+				<GridSplitter Grid.Column="1" ResizeDirection="Columns" VerticalAlignment="Stretch"/>
+				<Border Grid.Column="2" Classes="panel">
+					<Grid RowDefinitions="Auto,*">
+						<Border Classes="heading">
+							<TextBlock x:Name="patchTitle" Classes="cell label" Text="Diff"/>
+						</Border>
+						<ListBox Grid.Row="1" x:Name="patchList" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+						         FontFamily="Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace" FontSize="13">
+							<ListBox.ItemTemplate>
+								<DataTemplate x:DataType="local:HistoryPatchLine" x:CompileBindings="True">
+									<Border Classes.added="{Binding Added}" Classes.removed="{Binding Removed}"
+									        Classes.hunk="{Binding Hunk}" Padding="10,1">
+										<SelectableTextBlock Text="{Binding Text}" TextWrapping="Wrap"/>
+									</Border>
+								</DataTemplate>
+							</ListBox.ItemTemplate>
+						</ListBox>
+						<TextBlock x:Name="patchStatus" Grid.Row="1" Margin="18" HorizontalAlignment="Center"
+						           VerticalAlignment="Center" TextWrapping="Wrap"/>
+					</Grid>
+				</Border>
+			</Grid>
+		</Grid>
+	</Grid>
 </UserControl>

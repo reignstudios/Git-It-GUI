@@ -7,6 +7,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using GitItGUI.Core;
 using GitItGUI.UI.Overlays;
+using GitItGUI.UI.Screens;
 
 namespace GitItGUI.UI;
 
@@ -14,6 +15,7 @@ public partial class MainWindow : Window
 {
 	public static MainWindow singleton { get; private set; }
 	private bool closed;
+	private RepoManager processingManager;
 
 	public MainWindow()
 	{
@@ -31,7 +33,7 @@ public partial class MainWindow : Window
 		foreach (var overlay in overlays.Children)
 			overlay.PropertyChanged += OverlayChanged;
 		startScreen.Init();
-		repoScreen.Init();
+		KeyDown += WorkspaceKeyDown;
 		Title += " v" + VersionInfo.versionType;
 		// Restore the normal size, not desktop coordinates from a previous monitor layout.
 		if (settings.winWidth > 0 && settings.winHeight > 0)
@@ -53,11 +55,11 @@ public partial class MainWindow : Window
 
 		Activated += (_, _) =>
 		{
-			if (screens.IsEnabled && repoScreen.IsVisible && settings.autoRefreshChanges &&
-				repoScreen.repoManager.HasPendingFileChanges)
-				repoScreen.QuickRefresh();
+			if (screens.IsEnabled) ActiveRepository?.RefreshIfDirty();
 		};
-		Opened += async (_, _) => OnValidated(await Task.Run(AppManager.ValidateSystem));
+		// Embedded/headless windows don't launch a network update check.
+		if (Application.Current.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)
+			Opened += async (_, _) => OnValidated(await Task.Run(AppManager.ValidateSystem));
 	}
 
 	public void SetTheme(string theme)
@@ -106,7 +108,7 @@ public partial class MainWindow : Window
 	protected override void OnClosed(EventArgs e)
 	{
 		closed = true;
-		if (repoScreen != null)
+		if (screens != null)
 		{
 			var settings = AppManager.settings;
 			if (WindowState == WindowState.Normal)
@@ -115,7 +117,7 @@ public partial class MainWindow : Window
 				settings.winHeight = (int)ClientSize.Height;
 			}
 			if (settingsScreen.IsVisible) settingsScreen.Apply();
-			repoScreen.Dispose();
+			foreach (var tab in repositories) tab.Screen.Dispose();
 			AppManager.SaveSettings();
 		}
 		AppManager.Dispose();
@@ -130,11 +132,35 @@ public partial class MainWindow : Window
 
 	public void Navigate(UserControl screen) => OnUI(() =>
 	{
-		foreach (var child in screens.Children) child.IsVisible = child == screen;
+		if (settingsScreen.IsVisible && screen != settingsScreen) settingsScreen.Apply();
+		ActiveRepository = screen as RepoScreen;
+		foreach (var child in pages.Children) child.IsVisible = child == screen;
+		home.IsEnabled = screen != startScreen;
+		foreach (var tab in repositories)
+		{
+			bool selected = tab.Screen == screen;
+			tab.Select.Classes.Set("accent", selected);
+			if (selected) Dispatcher.UIThread.Post(() => tab.Header.BringIntoView(), DispatcherPriority.Loaded);
+		}
+		if (screen == startScreen) startScreen.Refresh();
+		if (screens.IsEnabled) ActiveRepository?.RefreshIfDirty();
 	});
 
-	public void ShowProcessingOverlay() => OnUI(() => processingOverlay.IsVisible = true);
-	public void HideProcessingOverlay() => OnUI(() => processingOverlay.IsVisible = false);
+	public void ShowProcessingOverlay() => OnUI(() =>
+	{
+		if (processingManager != null) processingManager.TerminalOutput -= processingOverlay.SetStatusText;
+		processingManager = (opening ?? ActiveRepository)?.repoManager;
+		if (processingManager != null) processingManager.TerminalOutput += processingOverlay.SetStatusText;
+		processingOverlay.SetStatusText("");
+		processingOverlay.SetOperation(processingManager?.repository?.CurrentOperation);
+		processingOverlay.IsVisible = true;
+	});
+	public void HideProcessingOverlay() => OnUI(() =>
+	{
+		if (processingManager != null) processingManager.TerminalOutput -= processingOverlay.SetStatusText;
+		processingManager = null;
+		processingOverlay.IsVisible = false;
+	});
 	public void ShowWaitingOverlay() => OnUI(() => waitingOverlay.IsVisible = true);
 	public void HideWaitingOverlay() => OnUI(() => waitingOverlay.IsVisible = false);
 	public void HideMergingOverlay() => OnUI(() => mergingOverlay.IsVisible = false);

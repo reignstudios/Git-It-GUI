@@ -33,12 +33,12 @@ public class PlatformTests
 	[Fact]
 	public void ToolLookupExtendsOnlyUnixChildPathsForHelpers()
 	{
-		var info = new ProcessStartInfo("gitk");
+		var info = new ProcessStartInfo("git-lfs");
 		string original = Environment.GetEnvironmentVariable("PATH");
 		if (OperatingSystem.IsWindows())
 		{
 			PlatformInfo.ConfigureUnixTool(info);
-			Assert.Equal("gitk", info.FileName);
+			Assert.Equal("git-lfs", info.FileName);
 			Assert.Equal(original, info.Environment["PATH"]);
 			return;
 		}
@@ -47,8 +47,8 @@ public class PlatformTests
 		try
 		{
 			string bin = root.CreateSubdirectory("custom bin").FullName;
-			File.WriteAllText(Path.Combine(root.FullName, "gitk"), "not executable");
-			string tool = Path.Combine(bin, "gitk");
+			File.WriteAllText(Path.Combine(root.FullName, "git-lfs"), "not executable");
+			string tool = Path.Combine(bin, "git-lfs");
 			File.WriteAllText(tool, "");
 			File.SetUnixFileMode(tool, UnixFileMode.UserRead | UnixFileMode.UserExecute);
 			info.Environment["PATH"] = $"{root.FullName}:{bin}";

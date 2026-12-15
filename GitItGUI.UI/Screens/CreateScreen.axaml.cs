@@ -37,7 +37,7 @@ namespace GitItGUI.UI.Screens
 				return;
 			}
 
-			RepoScreen.singleton.CreateRepo(repoPathTextBox.Text, enableLFSCheckBox.IsChecked == true, lfsDefaultsCheckBox.IsChecked == true);
+			_ = MainWindow.singleton.CreateRepository(repoPathTextBox.Text, enableLFSCheckBox.IsChecked == true, lfsDefaultsCheckBox.IsChecked == true);
 		}
 
 		private void cancelButton_Click(object sender, RoutedEventArgs e)

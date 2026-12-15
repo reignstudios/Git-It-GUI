@@ -25,6 +25,8 @@
 			       Width="72" Height="72" HorizontalAlignment="Center" RenderTransformOrigin="50%,50%"/>
 			<TextBox x:Name="statusTextBox" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="156"
 			         AutomationProperties.Name="Terminal output"/>
+			<Button x:Name="cancelButton" HorizontalAlignment="Center" IsVisible="False" Click="CancelClick"
+			        ToolTip.Tip="Stop this command and its child processes. Existing changes are not rolled back."/>
 		</StackPanel>
 	</Border>
 </UserControl>

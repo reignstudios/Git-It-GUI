@@ -18,6 +18,7 @@
 					<DropDownButton Grid.Column="1" Content="Actions">
 						<DropDownButton.Flyout>
 							<MenuFlyout>
+								<MenuItem x:Name="fetchMenuItem" Header="Fetch" Click="fetchMenuItem_Click"/>
 								<MenuItem x:Name="pullMenuItem" Header="Pull" Click="pullMenuItem_Click"/>
 								<MenuItem x:Name="pushMenuItem" Header="Push" Click="pushMenuItem_Click"/>
 								<Separator/>

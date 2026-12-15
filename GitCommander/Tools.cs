@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Threading.Tasks;
 
 namespace GitCommander
 {
@@ -13,6 +14,62 @@ namespace GitCommander
 	{
 		public event StdCallbackMethod RunExeDebugLineCallback, StdCallback, StdErrorCallback, StdWarningCallback;
 		private readonly List<string> errorPrefixes = new();
+		public event Action<GitOperation> OperationChanged;
+		public event Action<string> OperationCanceled;
+		private volatile GitOperation operation;
+		public GitOperation CurrentOperation => operation;
+
+		// Never wait for the repository lock from the UI: the worker holds it
+		// while reading Git's pipes. Each handle belongs to exactly one process.
+		public sealed class GitOperation
+		{
+			private readonly object gate = new();
+			private readonly Process process;
+			private bool finished;
+			public string Name { get; }
+			public bool Canceled { get; private set; }
+
+			internal GitOperation(Process process, string name)
+			{
+				this.process = process;
+				Name = name;
+			}
+
+			public Task CancelAsync() => Task.Run(Cancel);
+
+			public void Cancel()
+			{
+				lock (gate)
+				{
+					if (finished || Canceled || process.HasExited) return;
+					try
+					{
+						process.Kill(entireProcessTree: true);
+						Canceled = true;
+					}
+					catch (InvalidOperationException) when (process.HasExited) { }
+				}
+			}
+
+			internal void Finish()
+			{
+				lock (gate) finished = true;
+			}
+		}
+
+		private static string CancelableCommand(string[] args, string terminalCommand)
+		{
+			if (terminalCommand != null) return "terminal command";
+			// Don't offer forced cancellation of local index/working tree edits.
+			return args switch
+			{
+				["clone" or "fetch" or "push" or "pull" or "ls-remote", ..] => args[0],
+				["lfs", "smudge" or "fetch" or "pull" or "push" or "prune", ..] => "lfs " + args[1],
+				["remote", "prune", ..] => "remote prune",
+				["submodule", "update", ..] => "submodule update",
+				_ => null
+			};
+		}
 
 		public void AddErrorCode(string errorCode)
 		{
@@ -60,18 +117,52 @@ namespace GitCommander
 
 			PlatformInfo.ConfigureUnixTool(info);
 			process.Start();
-			process.BeginErrorReadLine();
-			// Drain both pipes while supplying stdin: filters may write before reading all input.
-			var text = destination == null ? process.StandardOutput.ReadToEndAsync() : null;
-			var copy = destination != null ? process.StandardOutput.BaseStream.CopyToAsync(destination) : null;
-			if (input != null)
+			var name = CancelableCommand(args, terminalCommand);
+			var running = name == null ? null : new GitOperation(process, name);
+			try
 			{
-				using var stdin = process.StandardInput;
-				stdin.Write(input);
+				process.BeginErrorReadLine();
+				// Drain both pipes while supplying stdin: filters may write before reading all input.
+				var text = destination == null ? process.StandardOutput.ReadToEndAsync() : null;
+				var copy = destination != null ? process.StandardOutput.BaseStream.CopyToAsync(destination) : null;
+				if (running != null)
+				{
+					operation = running;
+					OperationChanged?.Invoke(running);
+				}
+				if (input != null)
+				{
+					using var stdin = process.StandardInput;
+					stdin.Write(input);
+				}
+				if (copy != null) copy.GetAwaiter().GetResult();
+				else lastResult = text.GetAwaiter().GetResult();
+				process.WaitForExit();
 			}
-			if (copy != null) copy.GetAwaiter().GetResult();
-			else lastResult = text.GetAwaiter().GetResult();
-			process.WaitForExit();
+			catch (IOException) when (running != null)
+			{
+				// Killing Git can close stdin while a filter is still receiving input.
+				running.Finish();
+				if (!running.Canceled) throw;
+				process.WaitForExit();
+			}
+			finally
+			{
+				if (running != null)
+				{
+					running.Finish();
+					operation = null;
+					OperationChanged?.Invoke(null);
+				}
+			}
+			if (running?.Canceled == true)
+			{
+				lastResult = "";
+				lastError = $"Git {name} canceled.";
+				OperationCanceled?.Invoke(name);
+				StdWarningCallback?.Invoke(lastError);
+				return -1;
+			}
 
 			if (!raw)
 			{

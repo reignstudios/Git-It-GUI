@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using GitItGUI.Core;
 
 namespace GitItGUI.UI.Windows;
@@ -18,12 +19,17 @@ internal readonly record struct DiffCell(int Number, string Text, bool Added, bo
 	public string Marker => Added ? "+" : Removed ? "−" : null;
 }
 
-internal readonly record struct DiffDisplayRow(DiffCell Left, DiffCell Right);
+internal readonly record struct DiffDisplayRow(DiffCell Left, DiffCell Right, int LogicalIndex);
 
 public partial class DiffWindow : Window
 {
 	private readonly CancellationTokenSource lifetime = new();
+	private readonly FileComparison initial;
 	private List<int> changes = new();
+	private RepoManager manager;
+	private PartialStage stage;
+	private bool applying;
+	public bool IndexChanged { get; private set; }
 
 	public DiffWindow()
 	{
@@ -39,6 +45,7 @@ public partial class DiffWindow : Window
 		: this()
 	{
 		Title = $"{filename} — Compare files";
+		initial = new(leftTitle, leftText, rightTitle, rightText);
 		fileLabel.Text = filename;
 		leftLabel.Text = leftTitle;
 		rightLabel.Text = rightTitle;
@@ -50,30 +57,132 @@ public partial class DiffWindow : Window
 		async void Load(object sender, EventArgs args)
 		{
 			Opened -= Load;
+			await ShowComparison(initial.LeftText, initial.RightText);
+		}
+	}
+
+	public void EnableStaging(RepoManager manager, GitCommander.FileState file, bool staged, FileComparison pair)
+	{
+		this.manager = manager;
+		stageBar.IsVisible = true;
+		string action = staged ? "Unstage" : "Stage";
+		applyLine.Content = action + " line";
+		applyHunk.Content = action + " hunk";
+		if (file.filename != fileLabel.Text || pair != initial)
+		{
+			stageStatus.Text = "This file does not match the displayed comparison.";
+			return;
+		}
+		stageStatus.Text = "Checking file…";
+		// Selectable text handles pointer presses for copying. Select its row
+		// too, so the buttons never act on a previously highlighted line.
+		lines.AddHandler(PointerPressedEvent, (_, e) =>
+		{
+			if (e.Source is SelectableTextBlock text && e.GetCurrentPoint(lines).Properties.IsLeftButtonPressed &&
+				text.FindAncestorOfType<ListBoxItem>() is { } item)
+				lines.SelectedIndex = lines.IndexFromContainer(item);
+		}, RoutingStrategies.Tunnel);
+		Opened += Check;
+
+		async void Check(object sender, EventArgs args)
+		{
+			Opened -= Check;
 			var token = lifetime.Token;
 			try
 			{
-				var result = await Task.Run(() => Prepare(leftText, rightText, token), token);
+				var session = await manager.dispatcher.RunAsync(() => new PartialStage(manager.repository, file, staged, pair));
 				if (token.IsCancellationRequested) return;
-
-				changes = result.Changes;
-				lines.ItemsSource = result.Rows;
-				message.IsVisible = result.Rows.Count == 0;
-				if (message.IsVisible) message.Text = "Both files are empty";
-				removedLabel.Text = $"−{result.Removed:N0}";
-				addedLabel.Text = $"+{result.Added:N0}";
-				previous.IsEnabled = next.IsEnabled = changes.Count > 0;
-				if (changes.Count == 0) positionLabel.Text = "No changes";
-				else Navigate(1);
+				stage = session;
+				stageStatus.Text = "Select a changed row. A replacement includes both sides.";
+				UpdateActions();
 			}
-			catch (OperationCanceledException) when (token.IsCancellationRequested) { }
 			catch (Exception ex)
 			{
-				if (token.IsCancellationRequested) return;
-				message.IsVisible = true;
-				message.Text = $"Could not compare these files: {ex.Message}";
+				if (!token.IsCancellationRequested) stageStatus.Text = ex.Message;
 			}
 		}
+	}
+
+	private async Task ShowComparison(string leftText, string rightText, int near = 0)
+	{
+		var token = lifetime.Token;
+		try
+		{
+			var result = await Task.Run(() => Prepare(leftText, rightText, token), token);
+			if (token.IsCancellationRequested) return;
+
+			lines.SelectedIndex = -1;
+			changes = result.Changes;
+			lines.ItemsSource = result.Rows;
+			message.IsVisible = result.Rows.Count == 0;
+			if (message.IsVisible) message.Text = "Both files are empty";
+			removedLabel.Text = $"−{result.Removed:N0}";
+			addedLabel.Text = $"+{result.Added:N0}";
+			previous.IsEnabled = next.IsEnabled = changes.Count > 0;
+			if (changes.Count == 0)
+			{
+				positionLabel.Text = "No changes";
+				UpdateActions();
+			}
+			else
+			{
+				int target = changes.BinarySearch(near);
+				if (target < 0) target = Math.Min(~target, changes.Count - 1);
+				SelectRow(changes[target]);
+			}
+		}
+		catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+		catch (Exception ex)
+		{
+			if (token.IsCancellationRequested) return;
+			stage = null;
+			lines.ItemsSource = null;
+			message.IsVisible = true;
+			message.Text = $"Could not compare these files: {ex.Message}";
+		}
+	}
+
+	private void UpdateActions()
+	{
+		if (manager == null) return;
+		applyLine.IsEnabled = applyHunk.IsEnabled = stage != null && !applying && CurrentChange() >= 0;
+		if (stage != null && !IndexChanged && lines.ItemsSource != null && changes.Count == 0)
+			stageStatus.Text = "No visible line changes. Use the whole-file action for mode or line-ending changes.";
+	}
+
+	private async void ApplyClick(object sender, RoutedEventArgs e)
+	{
+		if (applying || stage == null || lines.SelectedItem is not DiffDisplayRow row || CurrentChange() < 0) return;
+		bool hunk = sender == applyHunk;
+		int near = lines.SelectedIndex;
+		applying = true;
+		UpdateActions();
+		stageStatus.Text = "Updating index…";
+		try
+		{
+			await manager.dispatcher.RunAsync(() => stage.Apply(manager.repository, row.LogicalIndex, hunk));
+			IndexChanged = true;
+			await ShowComparison(stage.Comparison.LeftText, stage.Comparison.RightText, near);
+			stageStatus.Text = changes.Count == 0 ? "Index updated. No changes left in this comparison." : "Index updated.";
+		}
+		catch (Exception ex)
+		{
+			// A final newline dependency can be resolved by selecting the whole hunk.
+			if (ex is not InvalidOperationException) stage = null;
+			stageStatus.Text = ex.Message;
+		}
+		finally
+		{
+			applying = false;
+			UpdateActions();
+		}
+	}
+
+	protected override void OnClosing(WindowClosingEventArgs e)
+	{
+		// The caller refreshes after ShowDialog returns. Don't close mid-write.
+		if (applying) e.Cancel = true;
+		base.OnClosing(e);
 	}
 
 	private static (List<DiffDisplayRow> Rows, List<int> Changes, int Removed, int Added)
@@ -84,8 +193,9 @@ public partial class DiffWindow : Window
 		var starts = new List<int>();
 		int removed = 0, added = 0;
 		bool inChange = false;
-		foreach (var row in diff)
+		for (int i = 0; i < diff.Count; ++i)
 		{
+			var row = diff[i];
 			token.ThrowIfCancellationRequested();
 			bool changed = row.Kind != LineDiff.Change.Equal;
 			if (changed && !inChange) starts.Add(rows.Count);
@@ -100,7 +210,7 @@ public partial class DiffWindow : Window
 			{
 				rows.Add(new DiffDisplayRow(
 					TakeCell(row.Left, row.LeftNumber, ref x, false, changed),
-					TakeCell(row.Right, row.RightNumber, ref y, changed, false)));
+					TakeCell(row.Right, row.RightNumber, ref y, changed, false), i));
 			} while (x < row.Left?.Length || y < row.Right?.Length);
 		}
 		return (rows, starts, removed, added);
@@ -130,6 +240,7 @@ public partial class DiffWindow : Window
 
 	private void SelectionChanged(object sender, SelectionChangedEventArgs e)
 	{
+		UpdateActions();
 		if (changes.Count == 0) return;
 		int current = CurrentChange();
 		positionLabel.Text = current >= 0 ? $"Change {current + 1:N0} of {changes.Count:N0}" :
@@ -141,7 +252,11 @@ public partial class DiffWindow : Window
 		if (changes.Count == 0) return;
 		int current = CurrentChange();
 		int index = current >= 0 ? current + direction : ~current + Math.Min(direction, 0);
-		int target = changes[(index + changes.Count) % changes.Count];
+		SelectRow(changes[(index + changes.Count) % changes.Count]);
+	}
+
+	private void SelectRow(int target)
+	{
 		lines.SelectedIndex = target;
 		lines.ScrollIntoView(target);
 

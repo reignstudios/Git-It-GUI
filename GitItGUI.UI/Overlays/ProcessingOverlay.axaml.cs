@@ -1,7 +1,7 @@
-using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
-using GitItGUI.Core;
+using GitCommander;
 
 namespace GitItGUI.UI.Overlays
 {
@@ -12,16 +12,17 @@ namespace GitItGUI.UI.Overlays
 			InitializeComponent();
 		}
 
-		protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+		public void SetOperation(Repository.GitOperation operation)
 		{
-			base.OnAttachedToVisualTree(e);
-			DebugLog.WriteCallback += SetStatusText;
+			cancelButton.Tag = operation;
+			cancelButton.Content = "Cancel git " + operation?.Name;
+			cancelButton.IsVisible = operation != null;
 		}
 
-		protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+		private async void CancelClick(object sender, RoutedEventArgs e)
 		{
-			DebugLog.WriteCallback -= SetStatusText;
-			base.OnDetachedFromVisualTree(e);
+			if (cancelButton.Tag is Repository.GitOperation operation)
+				await MainWindow.singleton.CancelOperation(operation);
 		}
 
 		public void SetStatusText(string text)

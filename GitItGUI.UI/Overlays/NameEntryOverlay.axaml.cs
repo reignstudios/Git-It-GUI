@@ -2,7 +2,6 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
-using GitItGUI.UI.Screens;
 
 namespace GitItGUI.UI.Overlays
 {
@@ -27,7 +26,7 @@ namespace GitItGUI.UI.Overlays
 				var local = new ComboBoxItem { Content = "[Local Branch]" };
 				ToolTip.SetTip(local, "This branch will only be tracked by your computer");
 				remoteComboBox.Items.Add(local);
-				foreach (var remote in RepoScreen.singleton.repoManager.remoteStates ?? [])
+				foreach (var remote in MainWindow.singleton.ActiveRepository.repoManager.remoteStates ?? [])
 				{
 					var item = new ComboBoxItem { Content = remote.name, Tag = remote.name };
 					ToolTip.SetTip(item, "URL: " + remote.url);

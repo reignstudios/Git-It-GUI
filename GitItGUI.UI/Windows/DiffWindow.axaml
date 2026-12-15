@@ -80,7 +80,7 @@
         </Style>
     </Window.Styles>
 
-    <Grid Margin="12" RowDefinitions="Auto,*" RowSpacing="10">
+    <Grid Margin="12" RowDefinitions="Auto,*,Auto" RowSpacing="10">
         <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="8">
             <TextBlock x:Name="fileLabel" Classes="heading" FontSize="16"/>
             <TextBlock x:Name="positionLabel" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,6,0"/>
@@ -128,5 +128,12 @@
                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Grid>
         </Border>
+        <Grid x:Name="stageBar" Grid.Row="2" IsVisible="False" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+            <TextBlock x:Name="stageStatus" VerticalAlignment="Center" TextWrapping="Wrap"/>
+            <Button x:Name="applyLine" Grid.Column="1" IsEnabled="False" Click="ApplyClick"
+                    ToolTip.Tip="Apply the selected line, including both sides of a replacement"/>
+            <Button x:Name="applyHunk" Grid.Column="2" IsEnabled="False" Click="ApplyClick"
+                    ToolTip.Tip="Apply the entire block of adjacent changed lines"/>
+        </Grid>
     </Grid>
 </Window>

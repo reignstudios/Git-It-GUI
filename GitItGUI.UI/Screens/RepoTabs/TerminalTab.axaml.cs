@@ -1,8 +1,7 @@
-﻿using Avalonia.Controls;
+using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
-using GitItGUI.Core;
 using System.Text;
 
 namespace GitItGUI.UI.Screens.RepoTabs
@@ -11,11 +10,17 @@ namespace GitItGUI.UI.Screens.RepoTabs
 	{
 		private readonly StringBuilder pendingOutput = new();
 		private bool refreshPending;
+		private RepoScreen owner;
 
 		public TerminalTab()
 		{
 			InitializeComponent();
-			DebugLog.WriteCallback += DebugLog_WriteCallback;
+		}
+
+		public void Init(RepoScreen screen)
+		{
+			owner = screen;
+			screen.repoManager.TerminalOutput += DebugLog_WriteCallback;
 		}
 
 		public void ScrollToEnd()
@@ -27,7 +32,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 		{
 			if (!refreshPending) return;
 			refreshPending = false;
-			RepoScreen.singleton.Refresh();
+			owner.Refresh();
 		}
 
 		public void Refresh()
@@ -73,11 +78,16 @@ namespace GitItGUI.UI.Screens.RepoTabs
 			if (string.IsNullOrWhiteSpace(cmd)) return;
 			refreshPending = true;
 			cmdTextBox.Text = string.Empty;
-			var repoManager = RepoScreen.singleton.repoManager;
+			var repoManager = owner.repoManager;
+			MainWindow.singleton.ShowProcessingOverlay();
 			repoManager.dispatcher.InvokeAsync(() =>
 			{
-				repoManager.repository.RunGenericCmd(cmd);
-				ScrollToEnd();
+				try { repoManager.repository.RunGenericCmd(cmd); }
+				finally
+				{
+					MainWindow.singleton.HideProcessingOverlay();
+					ScrollToEnd();
+				}
 			});
 		}
 	}

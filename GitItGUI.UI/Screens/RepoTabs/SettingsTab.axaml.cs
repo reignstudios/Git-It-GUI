@@ -1,4 +1,4 @@
-﻿using Avalonia.Controls;
+using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using GitCommander;
@@ -8,6 +8,9 @@ namespace GitItGUI.UI.Screens.RepoTabs
 {
 	public partial class SettingsTab : UserControl
 	{
+		private RepoScreen owner;
+		public void Init(RepoScreen screen) => owner = screen;
+
 		public SettingsTab()
 		{
 			InitializeComponent();
@@ -15,7 +18,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 
 		public void Refresh()
 		{
-			var repoManager = RepoScreen.singleton.repoManager;
+			var repoManager = owner.repoManager;
 			sigName.Text = repoManager.signatureName;
 			sigEmail.Text = repoManager.signatureEmail;
 			isLocalToggleButton.IsChecked = repoManager.signatureIsLocal;
@@ -43,7 +46,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 				return;
 			}
 
-			var repoManager = RepoScreen.singleton.repoManager;
+			var repoManager = owner.repoManager;
 			var location = isLocalToggleButton.IsChecked == true ? SignatureLocations.Local : SignatureLocations.Global;
 			signatureActions.IsVisible = false;
 			MainWindow.singleton.ShowProcessingOverlay();

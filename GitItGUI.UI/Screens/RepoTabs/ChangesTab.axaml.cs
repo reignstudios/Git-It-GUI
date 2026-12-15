@@ -24,20 +24,21 @@ namespace GitItGUI.UI.Screens.RepoTabs
 {
 	public partial class ChangesTab : UserControl
 	{
-		public static ChangesTab singleton;
-		private static RepoManager Repo => RepoScreen.singleton.repoManager;
+		private RepoScreen owner;
+		private RepoManager Repo => owner.repoManager;
 		private volatile int previewVersion;
+		internal bool Comparing { get; private set; }
 
 		public ChangesTab()
 		{
-			singleton = this;
 			InitializeComponent();
 			unstagedChangesListBox.ItemTemplate = new FuncDataTemplate<FileState>((file, _) => CreateFileRow(file, false));
 			stagedChangesListBox.ItemTemplate = new FuncDataTemplate<FileState>((file, _) => CreateFileRow(file, true));
 		}
 
-		public void Init()
+		public void Init(RepoScreen owner)
 		{
+			this.owner = owner;
 			var settings = AppManager.settings;
 			if (settings.changesPanelHL > 0) changesGrid.ColumnDefinitions[0].Width = new GridLength(settings.changesPanelHL, GridUnitType.Star);
 			if (settings.changesPanelHR > 0) changesGrid.ColumnDefinitions[2].Width = new GridLength(settings.changesPanelHR, GridUnitType.Star);
@@ -60,13 +61,14 @@ namespace GitItGUI.UI.Screens.RepoTabs
 
 		public void LoadCommitMessage()
 		{
-			if (Repo.isOpen && Repo.ChangesExist() && Repo.LoadCommitMessage(out string message))
+			if (Repo.isOpen && Repo.LoadCommitMessage(out string message))
 				commitMessageTextBox.Text = message;
 		}
 
 		public void ClosingRepo()
 		{
-			if (Repo.isOpen) Repo.SaveCommitMessage(commitMessageTextBox.Text ?? string.Empty);
+			string draft = commitMessageTextBox.Text ?? string.Empty;
+			if (Repo.isOpen) Repo.dispatcher.InvokeAsync(() => Repo.SaveCommitMessage(draft));
 
 			var settings = AppManager.settings;
 			settings.changesPanelHL = changesGrid.ColumnDefinitions[0].Width.Value;
@@ -109,7 +111,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 				AddCommand("Resolve file", () => ResolveConflicts(file));
 			AddCommand("Compare side by side", () => Compare(file, staged));
 			if (!file.HasState(FileStates.NewInIndex | FileStates.NewInWorkdir))
-				AddCommand("History", () => HistoryTab.singleton.OpenHistory(file.filename));
+				AddCommand("History", () => owner.OpenHistory(file.originalFilename ?? file.filename));
 			AddCommand("Open file", () => Repo.OpenFile(file.filename));
 			AddCommand("Open file location", () => Repo.OpenFileLocation(file.filename));
 
@@ -132,7 +134,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 			button.ContextMenu.Open(button);
 		}
 
-		private static void Process(Action operation)
+		private void Process(Action operation)
 		{
 			MainWindow.singleton.ShowProcessingOverlay();
 			Repo.dispatcher.InvokeAsync(() =>
@@ -142,12 +144,13 @@ namespace GitItGUI.UI.Screens.RepoTabs
 			});
 		}
 
-		private static void Error(string message)
+		private void Error(string message)
 		{
+			if (Repo.CanceledCommand != null) return;
 			Dispatcher.UIThread.Post(() => MainWindow.singleton.ShowMessageOverlay("Error", message));
 		}
 
-		private static void ChangeStaging(Func<bool> operation, bool stage)
+		private void ChangeStaging(Func<bool> operation, bool stage)
 		{
 			Process(() =>
 			{
@@ -206,7 +209,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 			if (files.Count > 0) ChangeStaging(() => Repo.UnstageFileList(files, false), false);
 		}
 
-		private static void ConfirmOperation(string warning, Func<bool> operation, string error)
+		private void ConfirmOperation(string warning, Func<bool> operation, string error)
 		{
 			MainWindow.singleton.ShowMessageOverlay("Warning", warning, MessageOverlayTypes.YesNo, result =>
 			{
@@ -247,7 +250,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 			else ResolveConflicts();
 		}
 
-		private static async void ResolveConflicts(FileState file = null)
+		private async void ResolveConflicts(FileState file = null)
 		{
 			var window = MainWindow.singleton;
 			window.ShowMergingOverlay();
@@ -283,7 +286,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 			}
 			finally
 			{
-				if (refresh) RepoScreen.singleton.Refresh();
+				if (refresh) owner.Refresh();
 				window.HideMergingOverlay();
 			}
 		}
@@ -474,7 +477,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 			Compare(file, stagedChangesListBox.SelectedItem != null);
 		}
 
-		private static async void Compare(FileState file, bool staged)
+		private async void Compare(FileState file, bool staged)
 		{
 			var window = MainWindow.singleton;
 			window.ShowWaitingOverlay();
@@ -482,7 +485,14 @@ namespace GitItGUI.UI.Screens.RepoTabs
 			{
 				var pair = await Repo.dispatcher.RunAsync(() => FileComparison.Read(Repo.repository, file, staged));
 				window.HideWaitingOverlay();
-				await new DiffWindow(file.filename, pair.LeftTitle, pair.LeftText, pair.RightTitle, pair.RightText).ShowDialog(window);
+				var dialog = new DiffWindow(file.filename, pair.LeftTitle, pair.LeftText, pair.RightTitle, pair.RightText);
+				dialog.EnableStaging(Repo, file, staged, pair);
+				// Owner activation can precede completion of ShowDialog. Refresh once.
+				Comparing = true;
+				try { await dialog.ShowDialog(window); }
+				finally { Comparing = false; }
+				if (dialog.IndexChanged) owner.QuickRefresh();
+				else owner.RefreshIfDirty();
 			}
 			catch (Exception ex)
 			{
@@ -491,7 +501,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 			}
 		}
 
-		private void quickRefreshButton_Click(object sender, RoutedEventArgs e) => RepoScreen.singleton.QuickRefresh();
+		private void quickRefreshButton_Click(object sender, RoutedEventArgs e) => owner.QuickRefresh();
 
 		private void simpleModeMenuItem_Click(object sender, RoutedEventArgs e) => SetSimpleMode(true);
 		private void advancedModeMenuItem_Click(object sender, RoutedEventArgs e) => SetSimpleMode(false);
@@ -519,7 +529,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 			PromptResolve("Conflicts exist, resolve them now?");
 		}
 
-		private static void PromptResolve(string prompt)
+		private void PromptResolve(string prompt)
 		{
 			Dispatcher.UIThread.Post(() => MainWindow.singleton.ShowMessageOverlay("Error", prompt, MessageOverlayTypes.YesNo,
 				result => { if (result == MessageOverlayResults.Ok) ResolveConflicts(); }));
@@ -588,7 +598,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 			});
 		}
 
-		private static void Push()
+		private void Push()
 		{
 			if (!Repo.Push()) Error("Failed to push changes");
 		}

@@ -6,9 +6,6 @@ namespace GitItGUI.Core
 {
 	public static class DebugLog
 	{
-		public delegate void WriteCallbackMethod(string value);
-		public static event WriteCallbackMethod WriteCallback;
-
 		private static readonly object gate = new();
 		private static TextWriter writer;
 
@@ -34,7 +31,6 @@ namespace GitItGUI.Core
 			{
 				writer?.Dispose();
 				writer = null;
-				WriteCallback = null;
 			}
 		}
 
@@ -49,7 +45,6 @@ namespace GitItGUI.Core
 				#endif
 
 				writer.WriteLine(value);
-				WriteCallback?.Invoke(value);
 			}
 		}
 

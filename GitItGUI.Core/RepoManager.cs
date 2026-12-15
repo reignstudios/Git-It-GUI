@@ -1,7 +1,5 @@
 ﻿using GitCommander;
-using GitCommander.System;
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Text.RegularExpressions;
 
@@ -28,8 +26,19 @@ namespace GitItGUI.Core
 		public Repository repository {get; private set;}
 		private bool pauseGitCommanderStdWrites;
 		public RepositoryWorker dispatcher { get; }
+		public event Action<string> TerminalOutput;
+		public string CanceledCommand { get; private set; }
+		private volatile bool disposing;
 		private volatile RepositoryWatcher watcher;
 		public bool HasPendingFileChanges => watcher?.HasChanges == true;
+		public void UpdateWatching()
+		{
+			dispatcher.InvokeAsync(() =>
+			{
+				if (!AppManager.settings.autoRefreshChanges) StopWatching();
+				else if (isOpen && watcher == null) StartWatching();
+			});
+		}
 
 		private void StopWatching()
 		{
@@ -69,11 +78,27 @@ namespace GitItGUI.Core
 				}
 			}
 			dispatcher = new RepositoryWorker();
+			dispatcher.Starting += () => CanceledCommand = null;
+			repository.OperationCanceled += command => CanceledCommand = command;
+			repository.OperationChanged += operation =>
+			{
+				if (disposing && operation != null) StopTransfer(operation);
+			};
+		}
+
+		private static void StopTransfer(Repository.GitOperation operation)
+		{
+			try { operation.Cancel(); }
+			catch (Exception ex) { DebugLog.LogWarning(ex.Message); }
 		}
 
 		public void Dispose()
 		{
 			if (repository == null) return;
+			// A background preview can still be waiting on an LFS smudge. Cover
+			// both an active transfer and one starting while the queue drains.
+			disposing = true;
+			if (repository.CurrentOperation is { } operation) StopTransfer(operation);
 			// Drain operations before taking the lock they need.
 			dispatcher.Dispose();
 			lock (this)
@@ -98,21 +123,26 @@ namespace GitItGUI.Core
 
 		private void DebugLog_RunExeDebugLineCallback(string line)
 		{
+			TerminalOutput?.Invoke(line);
 			DebugLog.Log(line);
 		}
 
 		private void DebugLog_StdCallback(string line)
 		{
-			if (!pauseGitCommanderStdWrites) DebugLog.Log(line);
+			if (pauseGitCommanderStdWrites) return;
+			TerminalOutput?.Invoke(line);
+			DebugLog.Log(line);
 		}
 
 		private void DebugLog_StdWarningCallback(string line)
 		{
+			TerminalOutput?.Invoke("WARNING: " + line);
 			DebugLog.LogWarning(line);
 		}
 
 		private void DebugLog_StdErrorCallback(string line)
 		{
+			TerminalOutput?.Invoke("ERROR: " + line);
 			DebugLog.LogError(line);
 		}
 
@@ -233,7 +263,7 @@ namespace GitItGUI.Core
 				}
 
 				// check sync
-				if (IsUpToDateWithRemote(out bool yes)) isInSync = yes;
+				if (CanceledCommand == null && IsUpToDateWithRemote(out bool yes)) isInSync = yes;
 				else isInSync = null;
 
 				isOpen = true;
@@ -448,50 +478,6 @@ namespace GitItGUI.Core
 				}
 			
 				return true;
-			}
-		}
-
-		public void OpenGitk(string filename = null)
-		{
-			lock (this)
-			{
-				try
-				{
-					// open gitk
-					using (var process = new Process())
-					{
-						process.StartInfo.FileName = "gitk";
-						if (PlatformInfo.platform == Platforms.Windows)
-						{
-							PlatformInfo.GetWindowsProgramFilesPath(out _, out string programFilesx64);
-							var installedPath = Path.Combine(programFilesx64, "Git", "cmd", "gitk.exe");
-							if (File.Exists(installedPath)) process.StartInfo.FileName = installedPath;
-							process.StartInfo.WindowStyle = ProcessWindowStyle.Maximized;
-						}
-						else PlatformInfo.ConfigureUnixTool(process.StartInfo);
-
-						process.StartInfo.WorkingDirectory = repository.repoPath;
-						if (filename != null)
-						{
-							process.StartInfo.ArgumentList.Add("--");
-							process.StartInfo.ArgumentList.Add(filename);
-						}
-						if (!process.Start())
-						{
-							DebugLog.LogError("Failed to start history tool (is it installed?)");
-							return;
-						}
-
-						process.WaitForExit();
-					}
-				}
-				catch (Exception e)
-				{
-					DebugLog.LogError("Failed to start history tool: " + e.Message);
-					return;
-				}
-
-				Refresh();
 			}
 		}
 

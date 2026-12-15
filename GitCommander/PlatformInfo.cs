@@ -62,7 +62,7 @@ namespace GitCommander.System
 			if (OperatingSystem.IsWindows()) return;
 
 			// Process.Start resolves the executable using the parent's PATH. Resolve it
-			// explicitly and give helpers (git-lfs, gitk's git, etc.) the same search path.
+			// explicitly and give helpers such as git-lfs the same search path.
 			info.Environment.TryGetValue("PATH", out string path);
 			var dirs = UnixSearchPaths(platform, path, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
 			info.Environment["PATH"] = string.Join(':', dirs);
@@ -77,16 +77,5 @@ namespace GitCommander.System
 			throw new Win32Exception(2, $"Could not find executable '{info.FileName}' on PATH.");
 		}
 
-		public static void GetWindowsProgramFilesPath(out string programFilesx86, out string programFilesx64)
-		{
-			programFilesx86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-			programFilesx64 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles).Replace(" (x86)", "");
-		}
-
-		public static string ConvertPathToPlatform(string path)
-		{
-			if (platform == Platforms.Windows) return path.Replace('/', '\\');
-			else return path;
-		}
 	}
 }

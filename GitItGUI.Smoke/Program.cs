@@ -1,0 +1,135 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Runtime.CompilerServices;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using GitCommander.Tests;
+using GitItGUI.UI;
+using GitItGUI.UI.Overlays;
+using GitItGUI.UI.Screens;
+using GitItGUI.UI.Screens.RepoTabs;
+using GitItGUI.UI.Windows;
+
+// Isolate the process-wide Avalonia dispatcher, settings and logs from unit tests.
+using var data = new TestRepo();
+using var first = new TestRepo();
+using var second = new TestRepo();
+Environment.SetEnvironmentVariable("GITITGUI_DATA_HOME", data.Path);
+foreach (var repo in new[] { first, second })
+{
+	File.WriteAllText(Path.Combine(repo.Path, "notes.txt"), "one\ntwo\nthree\n");
+	repo.Git("add", "notes.txt");
+	repo.Git("commit", "-m", "initial");
+}
+File.WriteAllText(Path.Combine(first.Path, "notes.txt"), "first\nsecond\nthree\n");
+AppBuilder.Configure<App>().UseHeadless(new AvaloniaHeadlessPlatformOptions()).SetupWithoutStarting();
+var window = new MainWindow();
+window.Show();
+
+void Wait(Func<bool> condition, [CallerArgumentExpression(nameof(condition))] string description = "")
+{
+	var timer = Stopwatch.StartNew();
+	do
+	{
+		Dispatcher.UIThread.RunJobs();
+		window.UpdateLayout();
+		if (condition()) return;
+		Thread.Yield();
+	} while (timer.Elapsed < TimeSpan.FromSeconds(20));
+	throw new TimeoutException(description);
+}
+
+void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+RepoScreen Open(TestRepo repo)
+{
+	var opening = window.OpenRepository(repo.Path);
+	Wait(() => opening.IsCompleted);
+	opening.GetAwaiter().GetResult();
+	Wait(() => window.ActiveRepository?.IsEffectivelyEnabled == true);
+	return window.ActiveRepository;
+}
+
+var original = Open(first);
+var changes = original.FindControl<ChangesTab>("changesTab");
+var draft = changes.FindControl<TextBox>("commitMessageTextBox");
+draft.Text = "first draft";
+var other = Open(second);
+var bar = window.FindControl<StackPanel>("repositoryTabs");
+if (other == original || bar.Children.Count != 2) throw new Exception("Expected two sessions");
+other.FindControl<ChangesTab>("changesTab").FindControl<TextBox>("commitMessageTextBox").Text = "second draft";
+if (Open(first) != original || draft.Text != "first draft" || bar.Children.Count != 2)
+	throw new Exception("Switching repositories lost the original session");
+
+var tabs = original.FindControl<TabControl>("tabControl");
+tabs.SelectedIndex = 2;
+var history = original.FindControl<HistoryTab>("historyTab");
+Wait(() => history.FindControl<ListBox>("commitsList").ItemCount == 1);
+Wait(() => history.FindControl<ListBox>("patchList").ItemCount > 0);
+Click(history.FindControl<Button>("openFile"));
+Wait(() => history.FindControl<TextBlock>("fileScope").Text.Contains("notes.txt"));
+tabs.SelectedIndex = 0;
+
+void Apply(string list, string button)
+{
+	var files = changes.FindControl<ListBox>(list);
+	Wait(() => files.ItemCount == 1);
+	files.SelectedIndex = 0;
+	Click(changes.FindControl<Button>("compareButton"));
+	Wait(() => window.OwnedWindows.OfType<DiffWindow>().Any());
+	var diff = window.OwnedWindows.OfType<DiffWindow>().Single();
+	var action = diff.FindControl<Button>(button);
+	Wait(() => action.IsEnabled);
+	Click(action);
+	Wait(() => diff.IndexChanged && diff.FindControl<TextBlock>("stageStatus").Text.StartsWith("Index updated"));
+	diff.Close();
+	Wait(() => original.IsEffectivelyEnabled);
+}
+
+Apply("unstagedChangesListBox", "applyLine");
+if (first.Git("show", ":notes.txt") != "first\ntwo\nthree" || second.Git("status", "--porcelain") != "")
+	throw new Exception("Line staging affected the wrong content or repository");
+Apply("stagedChangesListBox", "applyHunk");
+if (first.Git("diff", "--cached") != "") throw new Exception("Hunk was not unstaged");
+
+// Exercise Cancel with a local server that accepts connections but never replies.
+using var server = new TcpListener(IPAddress.Loopback, 0);
+server.Start();
+var cloning = window.CloneRepository(data.Path, $"git://{server.LocalEndpoint}/pending.git");
+var cloneConnection = server.AcceptTcpClientAsync();
+var cancel = window.FindControl<ProcessingOverlay>("processingOverlay").FindControl<Button>("cancelButton");
+Wait(() => cloneConnection.IsCompleted && cancel.IsEffectivelyVisible);
+using (var client = cloneConnection.GetAwaiter().GetResult())
+{
+	Click(cancel);
+	Wait(() => cloning.IsCompleted);
+	var message = window.FindControl<MessageOverlay>("messageOverlay");
+	if (!message.IsVisible || message.FindControl<TextBlock>("titleTextBox").Text != "Operation canceled")
+		throw new Exception("Expected a canceled clone");
+	Click(message.FindControl<Button>("okButton"));
+	if (window.ActiveRepository != original || bar.Children.Count != 2) throw new Exception("Clone left an unwanted tab");
+}
+
+// A tab can also be closed during a background transfer. Disposal must
+// stop Git before joining the worker.
+first.Git("remote", "add", "origin", $"git://{server.LocalEndpoint}/test");
+var manager = original.repoManager;
+string canceled = null;
+manager.repository.OperationCanceled += command => canceled = command;
+var pending = manager.dispatcher.RunAsync(() => manager.repository.Fetch());
+var connected = server.AcceptTcpClientAsync();
+Wait(() => connected.IsCompleted && manager.repository.CurrentOperation != null);
+using var connection = connected.GetAwaiter().GetResult();
+using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+using var unblock = deadline.Token.Register(connection.Dispose);
+Click((Button)((StackPanel)bar.Children[0]).Children[1]);
+if (deadline.IsCancellationRequested || !pending.IsCompletedSuccessfully || pending.Result || canceled != "fetch")
+	throw new Exception("Closing the tab did not stop the transfer");
+Wait(() => window.ActiveRepository == other && bar.Children.Count == 1 && other.IsEffectivelyEnabled);
+if (original.repoManager.repository != null) throw new Exception("Closed repository was not disposed");
+window.Close();
+if (other.repoManager.repository != null) throw new Exception("The final repository did not close");
+Console.WriteLine("Desktop smoke passed: workspace, history, partial staging, session cleanup.");

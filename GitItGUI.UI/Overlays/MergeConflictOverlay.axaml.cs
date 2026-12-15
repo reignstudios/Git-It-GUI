@@ -3,7 +3,6 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using GitItGUI.Core;
-using GitItGUI.UI.Screens;
 
 namespace GitItGUI.UI.Overlays
 {
@@ -67,8 +66,8 @@ namespace GitItGUI.UI.Overlays
 			}
 		}
 
-		private void openFileMenuItem_Click(object sender, RoutedEventArgs e) => RepoScreen.singleton.repoManager.OpenFile(filePathLabel.Text);
-		private void openFileLocationMenuItem_Click(object sender, RoutedEventArgs e) => RepoScreen.singleton.repoManager.OpenFileLocation(filePathLabel.Text);
+		private void openFileMenuItem_Click(object sender, RoutedEventArgs e) => MainWindow.singleton.ActiveRepository.repoManager.OpenFile(filePathLabel.Text);
+		private void openFileLocationMenuItem_Click(object sender, RoutedEventArgs e) => MainWindow.singleton.ActiveRepository.repoManager.OpenFileLocation(filePathLabel.Text);
 		private void cancelButton_Click(object sender, RoutedEventArgs e) => Complete(MergeConflictOverlayResults.Cancel);
 		private void editButton_Click(object sender, RoutedEventArgs e) => Complete(MergeConflictOverlayResults.EditMerge);
 		private void useTheirsButton_Click(object sender, RoutedEventArgs e) => Complete(MergeConflictOverlayResults.UseTheirs);

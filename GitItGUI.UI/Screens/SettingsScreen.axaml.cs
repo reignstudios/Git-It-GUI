@@ -32,13 +32,17 @@ namespace GitItGUI.UI.Screens
 
 		public void Apply()
 		{
-			AppManager.settings.autoRefreshChanges = autoRefreshCheckBox.IsChecked == true;
+			bool watch = autoRefreshCheckBox.IsChecked == true;
+			if (AppManager.settings.autoRefreshChanges != watch)
+			{
+				AppManager.settings.autoRefreshChanges = watch;
+				MainWindow.singleton.UpdateWatchers();
+			}
 			AppManager.settings.showLFSTags = showLSFTagsCheckBox.IsChecked == true;
 		}
 
 		private void doneButton_Click(object sender, RoutedEventArgs e)
 		{
-			Apply();
 			MainWindow.singleton.Navigate(StartScreen.singleton);
 		}
 	}

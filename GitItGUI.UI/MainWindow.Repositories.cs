@@ -1,0 +1,163 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Threading;
+using GitItGUI.Core;
+using GitItGUI.UI.Screens;
+using GitItGUI.UI.Utils;
+
+namespace GitItGUI.UI;
+
+public partial class MainWindow
+{
+	private sealed record RepositoryTab(string Path, RepoScreen Screen, StackPanel Header, Button Select);
+	private readonly List<RepositoryTab> repositories = [];
+	private RepoScreen opening;
+	public RepoScreen ActiveRepository { get; private set; }
+
+	internal async Task CancelOperation(GitCommander.Repository.GitOperation operation)
+	{
+		try { await operation.CancelAsync(); }
+		catch (Exception ex) { ShowMessageOverlay("Could not stop Git", ex.Message); }
+	}
+
+	private RepositoryTab FindRepository(string path) => repositories.FirstOrDefault(tab =>
+		string.Equals(tab.Path, path, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
+
+	public Task OpenRepository(string path) => OpenRepository(path, manager => manager.Open(path));
+
+	public Task CloneRepository(string destination, string url) => OpenRepository(null,
+		manager => manager.Clone(url, destination, out string path) && manager.Open(path));
+
+	public Task CreateRepository(string path, bool lfs, bool defaults) => OpenRepository(path, manager =>
+		manager.Create(path) && manager.Open(path) && (!lfs || manager.AddGitLFSSupport(defaults)));
+
+	private async Task OpenRepository(string requestedPath, Func<RepoManager, bool> open)
+	{
+		if (opening != null || !screens.IsEnabled) return;
+		if (requestedPath != null && FindRepository(Path.TrimEndingDirectorySeparator(requestedPath)) is { } existing)
+		{
+			Navigate(existing.Screen);
+			return;
+		}
+
+		var screen = new RepoScreen();
+		opening = screen;
+		screen.Init();
+		var manager = screen.repoManager;
+		manager.repository.OperationChanged += operation => OnUI(() =>
+		{
+			if (screen == (opening ?? ActiveRepository)) processingOverlay.SetOperation(operation);
+		});
+		ShowProcessingOverlay();
+		bool added = false;
+		try
+		{
+			// Don't publish partial state from a failed open or a duplicate worktree.
+			manager.disableRepoRefreshedCallback = true;
+			bool success = await manager.dispatcher.RunAsync(() => open(manager));
+			manager.disableRepoRefreshedCallback = false;
+			if (!success)
+			{
+				if (manager.CanceledCommand != null)
+					ShowMessageOverlay("Operation canceled", $"Stopped git {manager.CanceledCommand}. Files already written may remain on disk.");
+				else
+					ShowMessageOverlay("Unable to open repository", string.IsNullOrEmpty(manager.repository.lastError)
+						? "Check the repository path and Git configuration." : manager.repository.lastError);
+				return;
+			}
+			string path = manager.repository.repoPath;
+			if (FindRepository(path) is { } duplicate)
+			{
+				Navigate(duplicate.Screen);
+				return;
+			}
+			AddRepository(path, screen);
+			added = true;
+			screen.Opened();
+			Navigate(screen);
+			if (!manager.isEmpty && !manager.ChangesExist() && manager.CanceledCommand == null)
+				await screen.CheckMaintenanceAsync();
+		}
+		catch (Exception ex)
+		{
+			ShowMessageOverlay("Repository error", ex.Message);
+		}
+		finally
+		{
+			opening = null;
+			if (!added) screen.Dispose();
+			HideProcessingOverlay();
+		}
+	}
+
+	private void AddRepository(string path, RepoScreen screen)
+	{
+		string name = Path.GetFileName(path);
+		var select = new Button
+		{
+			Content = new TextBlock { Text = name.Length == 0 ? path : name, MaxWidth = 180, TextTrimming = TextTrimming.CharacterEllipsis }
+		};
+		var close = new Button { Content = "×", FontSize = 16, Padding = new Thickness(8, 2) };
+		var header = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Children = { select, close } };
+		ToolTip.SetTip(select, path);
+		ToolTip.SetTip(close, $"Close {path} (Ctrl+W)");
+		select.Click += (_, _) => Navigate(screen);
+		close.Click += (_, _) => CloseRepository(screen);
+		repositories.Add(new(path, screen, header, select));
+		pages.Children.Add(screen);
+		repositoryTabs.Children.Add(header);
+		repositoryBar.IsVisible = true;
+	}
+
+	internal void CloseRepository(RepoScreen screen)
+	{
+		int index = repositories.FindIndex(tab => tab.Screen == screen);
+		if (index < 0) return;
+		var tab = repositories[index];
+		repositories.RemoveAt(index);
+		repositoryTabs.Children.Remove(tab.Header);
+		pages.Children.Remove(screen);
+		repositoryBar.IsVisible = repositories.Count != 0;
+		if (ActiveRepository == screen)
+			Navigate(repositories.Count == 0 ? startScreen : repositories[Math.Min(index, repositories.Count - 1)].Screen);
+		screen.Dispose();
+	}
+
+	internal void UpdateWatchers()
+	{
+		foreach (var tab in repositories) tab.Screen.repoManager.UpdateWatching();
+	}
+
+	private void HomeClick(object sender, RoutedEventArgs e) => Navigate(startScreen);
+
+	private async void OpenClick(object sender, RoutedEventArgs e)
+	{
+		string path = await PlatformUtils.SelectFolderAsync("Open repository");
+		if (path != null) await OpenRepository(path);
+	}
+
+	private void WorkspaceKeyDown(object sender, KeyEventArgs e)
+	{
+		var primary = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+		if (!screens.IsEnabled || (e.KeyModifiers & primary) == 0) return;
+		if (e.Key == Key.O) OpenClick(sender, e);
+		else if (e.Key == Key.W && ActiveRepository != null) CloseRepository(ActiveRepository);
+		else if (e.Key == Key.Tab && repositories.Count != 0)
+		{
+			int index = repositories.FindIndex(tab => tab.Screen == ActiveRepository);
+			int step = e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? -1 : 1;
+			if (index < 0 && step < 0) index = 0;
+			Navigate(repositories[(index + step + repositories.Count) % repositories.Count].Screen);
+		}
+		else return;
+		e.Handled = true;
+	}
+}

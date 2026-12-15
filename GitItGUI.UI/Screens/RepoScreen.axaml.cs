@@ -1,22 +1,25 @@
-﻿using Avalonia.Controls;
+using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using GitItGUI.Core;
 using GitItGUI.UI.Overlays;
+using GitItGUI.UI.Screens.RepoTabs;
+using System;
 using System.IO;
+using System.Threading.Tasks;
 
 namespace GitItGUI.UI.Screens
 {
-	public partial class RepoScreen : UserControl
+	public partial class RepoScreen : UserControl, IDisposable
 	{
-		public static RepoScreen singleton;
-		public RepoManager repoManager;
+		public RepoManager repoManager { get; private set; }
+		internal ChangesTab Changes => changesTab;
+		private bool opened, disposed, openingFileHistory;
 
 		private TabItem lastTabItem;
 
 		public RepoScreen()
 		{
-			singleton = this;
 			InitializeComponent();
 		}
 
@@ -25,18 +28,78 @@ namespace GitItGUI.UI.Screens
 			repoManager = new RepoManager();
 			repoManager.dispatcher.Failed += ex =>
 			{
-				MainWindow.singleton.HideProcessingOverlay();
-				MainWindow.singleton.HideWaitingOverlay();
-				MainWindow.singleton.HideMergingOverlay();
-				MainWindow.singleton.ShowMessageOverlay("Repository error", ex.Message);
+				Dispatcher.UIThread.Post(() =>
+				{
+					var window = MainWindow.singleton;
+					if (disposed || window.ActiveRepository != this) return;
+					window.HideProcessingOverlay();
+					window.HideWaitingOverlay();
+					window.HideMergingOverlay();
+					window.ShowMessageOverlay("Repository error", ex.Message);
+				});
 			};
+			repoManager.repository.OperationChanged += operation => Dispatcher.UIThread.Post(() =>
+			{
+				stopButton.Tag = operation;
+				stopButton.IsVisible = operation != null;
+				stopButton.Content = "Cancel git " + operation?.Name;
+			});
+			repoManager.repository.OperationCanceled += name => Dispatcher.UIThread.Post(() =>
+			{
+				if (opened && !disposed && MainWindow.singleton.ActiveRepository == this)
+					MainWindow.singleton.ShowMessageOverlay("Operation canceled",
+						$"Stopped git {name}. Changes already made locally or on the remote are not rolled back.");
+			});
 			repoManager.RepoRefreshedCallback += repoManager_RefreshedCallback;
-			changesTab.Init();
+			changesTab.Init(this);
+			branchesTab.Init(this);
+			settingsTab.Init(this);
+			terminalTab.Init(this);
+			historyTab.Init(this);
+		}
+
+		public void Opened()
+		{
+			opened = true;
+			changesTab.LoadCommitMessage();
+			repoManager_RefreshedCallback(false);
+		}
+
+		internal async Task CheckMaintenanceAsync()
+		{
+			var prompt = await repoManager.dispatcher.RunAsync(() =>
+			{
+				int count = repoManager.UnpackedObjectCount(out var size);
+				if (count < 1000) return (Message: (string)null, Option: (string)null);
+				string message = $"Optimize this repository? It contains {count} loose objects ({size}).";
+				string option = null;
+				if (repoManager.lfsEnabled && repoManager.UnusedLFSFiles(out var lfsSize) is >= 1000 and var lfsCount)
+				{
+					message += $"\n\nThere are also {lfsCount} unused LFS files ({lfsSize}).";
+					option = "Clean up unused LFS files";
+				}
+				return (Message: message, Option: option);
+			});
+			if (prompt.Message == null) return;
+			MainWindow.singleton.ShowMessageOverlay("Optimize", prompt.Message, prompt.Option, MessageOverlayTypes.OkCancel, result =>
+			{
+				if (result != MessageOverlayResults.Ok) return;
+				bool prune = prompt.Option != null && MessageOverlay.optionChecked;
+				MainWindow.singleton.ShowProcessingOverlay();
+				repoManager.dispatcher.InvokeAsync(() =>
+				{
+					repoManager.Optimize();
+					if (prune) repoManager.PruneLFSFiles();
+					MainWindow.singleton.HideProcessingOverlay();
+				});
+			});
 		}
 
 		public void Dispose()
 		{
-			changesTab.ClosingRepo();
+			if (disposed) return;
+			disposed = true;
+			if (opened) changesTab.ClosingRepo();
 			repoManager.Dispose();
 		}
 
@@ -49,157 +112,11 @@ namespace GitItGUI.UI.Screens
 			repoTitleTextBlock.Text = $"{Path.GetFileName(repoManager.repository.repoPath)}   /   {branchName}   ·   {upToDateMsg}";
 		}
 
-		private void PrepOpen()
-		{
-			changesTab.LoadCommitMessage();
-			StartScreen.singleton.Refresh();
-			CheckSync();
-			tabControl.SelectedIndex = 0;
-			MainWindow.singleton.Navigate(this);
-		}
-
-		public void OpenRepo(string folderPath)
-		{
-			MainWindow.singleton.ShowProcessingOverlay();
-			repoManager.dispatcher.InvokeAsync(delegate()
-			{
-				if (repoManager.Open(folderPath))
-				{
-					Dispatcher.UIThread.Post(delegate()
-					{
-						// prep
-						PrepOpen();
-
-						// check repo fragmentation
-						if (!repoManager.ChangesExist())
-						{
-							int count = repoManager.UnpackedObjectCount(out string size);
-							if (count >= 1000)
-							{
-								string msg = string.Format("Your repo is fragmented, would you like to optimize?\nThere are '{0}' loose objects totalling '{1}' in size.", count, size);
-
-								int lfsCount = -1;
-								string lfsSize = null, option = null;
-								if (repoManager.lfsEnabled)
-								{
-									lfsCount = repoManager.UnusedLFSFiles(out lfsSize);
-									if (lfsCount >= 1000)
-									{
-										option = "CleanUp LFS file";
-										msg += string.Format("\n\nYou also have '{0}' unused lfs files totalling '{1}' in size.", lfsCount, lfsSize);
-									}
-								}
-
-								MainWindow.singleton.ShowMessageOverlay("Optimize", msg, option, MessageOverlayTypes.OkCancel, delegate(MessageOverlayResults result)
-								{
-									if (result == MessageOverlayResults.Ok)
-									{
-										bool pruneLFS = MessageOverlay.optionChecked;
-										MainWindow.singleton.ShowProcessingOverlay();
-										repoManager.dispatcher.InvokeAsync(delegate()
-										{
-											repoManager.Optimize();
-											if (pruneLFS && repoManager.lfsEnabled) repoManager.PruneLFSFiles();
-											MainWindow.singleton.HideProcessingOverlay();
-										});
-									}
-								});
-							}
-						}
-					});
-				}
-				else
-				{
-					Dispatcher.UIThread.Post(delegate()
-					{
-						AppManager.RemoveRepoFromHistory(folderPath);
-						StartScreen.singleton.RefreshHistory();
-					});
-
-					MainWindow.singleton.ShowMessageOverlay("Error", "Failed to open repo");
-				}
-				
-				MainWindow.singleton.HideProcessingOverlay();
-			});
-		}
-
-		public void CloneRepo(string clonePath, string repoURL)
-		{
-			MainWindow.singleton.ShowProcessingOverlay();
-			repoManager.dispatcher.InvokeAsync(delegate()
-			{
-				if (repoManager.Clone(repoURL, clonePath, out string repoPath))
-				{
-					if (repoManager.Open(repoPath))
-					{
-						Dispatcher.UIThread.Post(PrepOpen);
-					}
-					else
-					{
-						AppManager.RemoveRepoFromHistory(clonePath);
-						MainWindow.singleton.ShowMessageOverlay("Error", "Failed to open cloned repo");
-					}
-				}
-				else
-				{
-					AppManager.RemoveRepoFromHistory(clonePath);
-					MainWindow.singleton.ShowMessageOverlay("Error", "Failed to clone repo");
-				}
-				
-				MainWindow.singleton.HideProcessingOverlay();
-			});
-		}
-
-		public void CreateRepo(string createPath, bool isLFSEnabled, bool addLFSDefaultExts)
-		{
-			MainWindow.singleton.ShowProcessingOverlay();
-			repoManager.dispatcher.InvokeAsync(delegate()
-			{
-				if (repoManager.Create(createPath))
-				{
-					repoManager.disableRepoRefreshedCallback = true;
-					bool lfsPassed = true;
-					if (repoManager.Open(createPath))
-					{
-						if (isLFSEnabled)
-						{
-							if (!repoManager.AddGitLFSSupport(addLFSDefaultExts))
-							{
-								MainWindow.singleton.ShowMessageOverlay("Error", "Failed to add LFS support");
-								MainWindow.singleton.Navigate(StartScreen.singleton);
-								lfsPassed = false;
-							}
-						}
-
-						if (lfsPassed)
-						{
-							Dispatcher.UIThread.Post(PrepOpen);
-						}
-					}
-					else
-					{
-						AppManager.RemoveRepoFromHistory(createPath);
-						MainWindow.singleton.ShowMessageOverlay("Error", "Failed to open created repo");
-					}
-
-					repoManager.disableRepoRefreshedCallback = false;
-					if (lfsPassed && repoManager.isOpen) repoManager_RefreshedCallback(false);
-				}
-				else
-				{
-					AppManager.RemoveRepoFromHistory(createPath);
-					MainWindow.singleton.ShowMessageOverlay("Error", "Failed to create repo");
-				}
-				
-				MainWindow.singleton.HideProcessingOverlay();
-			});
-		}
-		
 		private void repoManager_RefreshedCallback(bool isQuickRefresh)
 		{
 			void RefreshInternal()
 			{
-				if (!repoManager.isOpen) return;
+				if (disposed || !repoManager.isOpen) return;
 
 				if (!isQuickRefresh && repoManager.isEmpty)
 				{
@@ -213,7 +130,7 @@ namespace GitItGUI.UI.Screens
 								if (!repoManager.AddFirstAutoCommit())
 								{
 									MainWindow.singleton.ShowMessageOverlay("Error", "Failed to auto generate a 'first commit'");
-									MainWindow.singleton.Navigate(StartScreen.singleton);
+									Dispatcher.UIThread.Post(() => MainWindow.singleton.CloseRepository(this));
 								}
 
 								MainWindow.singleton.HideProcessingOverlay();
@@ -221,7 +138,7 @@ namespace GitItGUI.UI.Screens
 						}
 						else
 						{
-							MainWindow.singleton.Navigate(StartScreen.singleton);
+							MainWindow.singleton.CloseRepository(this);
 						}
 					});
 
@@ -229,6 +146,7 @@ namespace GitItGUI.UI.Screens
 				}
 
 				changesTab.Refresh();
+				if (tabControl.SelectedItem == historyTabItem) historyTab.Refresh();
 				if (!isQuickRefresh)
 				{
 					branchesTab.Refresh();
@@ -245,6 +163,11 @@ namespace GitItGUI.UI.Screens
 
 		public void Refresh() => Refresh(false);
 		public void QuickRefresh() => Refresh(true);
+		internal void RefreshIfDirty()
+		{
+			if (!changesTab.Comparing && AppManager.settings.autoRefreshChanges && repoManager.HasPendingFileChanges)
+				QuickRefresh();
+		}
 
 		private void Refresh(bool quick)
 		{
@@ -255,17 +178,24 @@ namespace GitItGUI.UI.Screens
 				if (!(quick ? repoManager.QuickRefresh() : repoManager.Refresh()))
 				{
 					MainWindow.singleton.ShowMessageOverlay("Error", "Failed to refresh repository");
-					MainWindow.singleton.Navigate(StartScreen.singleton);
+					Dispatcher.UIThread.Post(() => MainWindow.singleton.CloseRepository(this));
 				}
 				MainWindow.singleton.HideProcessingOverlay();
 			});
 		}
 
-		private void backButton_Click(object sender, RoutedEventArgs e)
+		private async void CancelClick(object sender, RoutedEventArgs e)
 		{
-			changesTab.ClosingRepo();
-			repoManager.Close();
-			MainWindow.singleton.Navigate(StartScreen.singleton);
+			if (stopButton.Tag is GitCommander.Repository.GitOperation operation)
+				await MainWindow.singleton.CancelOperation(operation);
+		}
+
+		internal void OpenHistory(string path)
+		{
+			openingFileHistory = true;
+			tabControl.SelectedItem = historyTabItem;
+			openingFileHistory = false;
+			historyTab.OpenHistory(path);
 		}
 
 		private void refreshButton_Click(object sender, RoutedEventArgs e)
@@ -279,6 +209,7 @@ namespace GitItGUI.UI.Screens
 			var selected = (TabItem)tabControl.SelectedItem;
 			if (selected == terminalTabItem) terminalTab.ScrollToEnd();
 			else if (lastTabItem == terminalTabItem) terminalTab.CheckRefreshPending();
+			if (selected == historyTabItem && opened && !openingFileHistory) historyTab.Refresh();
 			lastTabItem = selected;
 		}
 	}

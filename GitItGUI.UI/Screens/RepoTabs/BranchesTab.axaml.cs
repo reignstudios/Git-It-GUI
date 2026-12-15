@@ -1,4 +1,4 @@
-﻿using Avalonia.Controls;
+using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using GitCommander;
@@ -9,6 +9,9 @@ namespace GitItGUI.UI.Screens.RepoTabs
 {
 	public partial class BranchesTab : UserControl
 	{
+		private RepoScreen owner;
+		public void Init(RepoScreen screen) => owner = screen;
+
 		public BranchesTab()
 		{
 			InitializeComponent();
@@ -16,10 +19,11 @@ namespace GitItGUI.UI.Screens.RepoTabs
 
 		public void Refresh()
 		{
-			var repoManager = RepoScreen.singleton.repoManager;
+			var repoManager = owner.repoManager;
 			
 			// update active branch
 			branchNameTextBox.Text = repoManager.activeBranch.fullname;
+			fetchMenuItem.IsEnabled = repoManager.activeBranch.isTracking || repoManager.activeBranch.isRemote;
 			if (repoManager.activeBranch.isTracking)
 			{
 				trackedRemoteBranchTextBox.Text = repoManager.activeBranch.tracking.fullname;
@@ -85,13 +89,13 @@ namespace GitItGUI.UI.Screens.RepoTabs
 
 		private void renameMenuItem_Click(object sender, RoutedEventArgs e)
 		{
-			MainWindow.singleton.ShowNameEntryOverlay(RepoScreen.singleton.repoManager.activeBranch.name, false, delegate(string name, string remoteName, bool succeeded)
+			MainWindow.singleton.ShowNameEntryOverlay(owner.repoManager.activeBranch.name, false, delegate(string name, string remoteName, bool succeeded)
 			{
 				if (!succeeded) return;
 				MainWindow.singleton.ShowProcessingOverlay();
-				RepoScreen.singleton.repoManager.dispatcher.InvokeAsync(delegate()
+				owner.repoManager.dispatcher.InvokeAsync(delegate()
 				{
-					if (!RepoScreen.singleton.repoManager.RenameActiveBranch(name)) MainWindow.singleton.ShowMessageOverlay("Error", "Failed to rename branch");
+					if (!owner.repoManager.RenameActiveBranch(name)) MainWindow.singleton.ShowMessageOverlay("Error", "Failed to rename branch");
 					MainWindow.singleton.HideProcessingOverlay();
 				});
 			});
@@ -99,13 +103,14 @@ namespace GitItGUI.UI.Screens.RepoTabs
 
 		private void newBranchMenuItem_Click(object sender, RoutedEventArgs e)
 		{
-			MainWindow.singleton.ShowNameEntryOverlay(RepoScreen.singleton.repoManager.activeBranch.name, true, delegate(string name, string remoteName, bool succeeded)
+			MainWindow.singleton.ShowNameEntryOverlay(owner.repoManager.activeBranch.name, true, delegate(string name, string remoteName, bool succeeded)
 			{
 				if (!succeeded) return;
 				MainWindow.singleton.ShowProcessingOverlay();
-				RepoScreen.singleton.repoManager.dispatcher.InvokeAsync(delegate()
+				owner.repoManager.dispatcher.InvokeAsync(delegate()
 				{
-					if (!RepoScreen.singleton.repoManager.CheckoutNewBranch(name, remoteName)) MainWindow.singleton.ShowMessageOverlay("Error", "Failed to create new branch");
+					if (!owner.repoManager.CheckoutNewBranch(name, remoteName) && owner.repoManager.CanceledCommand == null)
+						MainWindow.singleton.ShowMessageOverlay("Error", "Failed to create new branch");
 					MainWindow.singleton.HideProcessingOverlay();
 				});
 			});
@@ -126,13 +131,13 @@ namespace GitItGUI.UI.Screens.RepoTabs
 				return;
 			}
 
-			MainWindow.singleton.ShowMessageOverlay("Copy Tracking", string.Format("Are you sure you want to copy tracking from branch '{1}' into '{0}'", RepoScreen.singleton.repoManager.activeBranch.fullname, branch.fullname), MessageOverlayTypes.YesNo, delegate(MessageOverlayResults result)
+			MainWindow.singleton.ShowMessageOverlay("Copy Tracking", string.Format("Are you sure you want to copy tracking from branch '{1}' into '{0}'", owner.repoManager.activeBranch.fullname, branch.fullname), MessageOverlayTypes.YesNo, delegate(MessageOverlayResults result)
 			{
 				if (result != MessageOverlayResults.Ok) return;
 				MainWindow.singleton.ShowProcessingOverlay();
-				RepoScreen.singleton.repoManager.dispatcher.InvokeAsync(delegate()
+				owner.repoManager.dispatcher.InvokeAsync(delegate()
 				{
-					if (!RepoScreen.singleton.repoManager.CopyTracking(branch)) MainWindow.singleton.ShowMessageOverlay("Error", "Failed to copy tracking");
+					if (!owner.repoManager.CopyTracking(branch)) MainWindow.singleton.ShowMessageOverlay("Error", "Failed to copy tracking");
 					MainWindow.singleton.HideProcessingOverlay();
 				});
 			});
@@ -140,13 +145,13 @@ namespace GitItGUI.UI.Screens.RepoTabs
 
 		private void removeTrackingMenuItem_Click(object sender, RoutedEventArgs e)
 		{
-			MainWindow.singleton.ShowMessageOverlay("Remove Tracking", string.Format("Are you sure you want to remove tracking from branch '{0}'?", RepoScreen.singleton.repoManager.activeBranch.fullname), MessageOverlayTypes.YesNo, delegate(MessageOverlayResults result)
+			MainWindow.singleton.ShowMessageOverlay("Remove Tracking", string.Format("Are you sure you want to remove tracking from branch '{0}'?", owner.repoManager.activeBranch.fullname), MessageOverlayTypes.YesNo, delegate(MessageOverlayResults result)
 			{
 				if (result != MessageOverlayResults.Ok) return;
 				MainWindow.singleton.ShowProcessingOverlay();
-				RepoScreen.singleton.repoManager.dispatcher.InvokeAsync(delegate()
+				owner.repoManager.dispatcher.InvokeAsync(delegate()
 				{
-					if (!RepoScreen.singleton.repoManager.RemoveTracking()) MainWindow.singleton.ShowMessageOverlay("Error", "Failed to remove tracking");
+					if (!owner.repoManager.RemoveTracking()) MainWindow.singleton.ShowMessageOverlay("Error", "Failed to remove tracking");
 					MainWindow.singleton.HideProcessingOverlay();
 				});
 			});
@@ -156,9 +161,9 @@ namespace GitItGUI.UI.Screens.RepoTabs
 		{
 			var branch = (BranchState)((MenuItem)sender).Tag;
 			MainWindow.singleton.ShowProcessingOverlay();
-			RepoScreen.singleton.repoManager.dispatcher.InvokeAsync(delegate()
+			owner.repoManager.dispatcher.InvokeAsync(delegate()
 			{
-				if (!RepoScreen.singleton.repoManager.Checkout(branch)) MainWindow.singleton.ShowMessageOverlay("Error", "Failed to switch branch");
+				if (!owner.repoManager.Checkout(branch)) MainWindow.singleton.ShowMessageOverlay("Error", "Failed to switch branch");
 				MainWindow.singleton.HideProcessingOverlay();
 			});
 		}
@@ -166,14 +171,14 @@ namespace GitItGUI.UI.Screens.RepoTabs
 		private void MergeFileMenu_Click(object sender, RoutedEventArgs e)
 		{
 			var branch = (BranchState)((MenuItem)sender).Tag;
-			MainWindow.singleton.ShowMessageOverlay("Merge Branches", string.Format("Are you sure you want to merge branch '{1}' into '{0}'", RepoScreen.singleton.repoManager.activeBranch.fullname, branch.fullname), MessageOverlayTypes.YesNo, delegate(MessageOverlayResults result)
+			MainWindow.singleton.ShowMessageOverlay("Merge Branches", string.Format("Are you sure you want to merge branch '{1}' into '{0}'", owner.repoManager.activeBranch.fullname, branch.fullname), MessageOverlayTypes.YesNo, delegate(MessageOverlayResults result)
 			{
 				if (result != MessageOverlayResults.Ok) return;
 				MainWindow.singleton.ShowProcessingOverlay();
-				RepoScreen.singleton.repoManager.dispatcher.InvokeAsync(delegate()
+				owner.repoManager.dispatcher.InvokeAsync(delegate()
 				{
-					var mergeResult = RepoScreen.singleton.repoManager.MergeBranchIntoActive(branch);
-					if (mergeResult == MergeResults.Conflicts) Dispatcher.UIThread.Post(() => ChangesTab.singleton.HandleConflics());
+					var mergeResult = owner.repoManager.MergeBranchIntoActive(branch);
+					if (mergeResult == MergeResults.Conflicts) Dispatcher.UIThread.Post(() => owner.Changes.HandleConflics());
 					else if (mergeResult == MergeResults.Error) MainWindow.singleton.ShowMessageOverlay("Error", "Failed to merge branches");
 
 					MainWindow.singleton.HideProcessingOverlay();
@@ -188,9 +193,9 @@ namespace GitItGUI.UI.Screens.RepoTabs
 			{
 				if (!succeeded) return;
 				MainWindow.singleton.ShowProcessingOverlay();
-				RepoScreen.singleton.repoManager.dispatcher.InvokeAsync(delegate()
+				owner.repoManager.dispatcher.InvokeAsync(delegate()
 				{
-					if (!RepoScreen.singleton.repoManager.RenameNonActiveBranch(branch, name)) MainWindow.singleton.ShowMessageOverlay("Error", "Failed to rename branch");
+					if (!owner.repoManager.RenameNonActiveBranch(branch, name)) MainWindow.singleton.ShowMessageOverlay("Error", "Failed to rename branch");
 					MainWindow.singleton.HideProcessingOverlay();
 				});
 			});
@@ -209,9 +214,9 @@ namespace GitItGUI.UI.Screens.RepoTabs
 			{
 				if (result != MessageOverlayResults.Ok) return;
 				MainWindow.singleton.ShowProcessingOverlay();
-				RepoScreen.singleton.repoManager.dispatcher.InvokeAsync(delegate()
+				owner.repoManager.dispatcher.InvokeAsync(delegate()
 				{
-					if (!RepoScreen.singleton.repoManager.DeleteNonActiveBranch(branch)) MainWindow.singleton.ShowMessageOverlay("Error", "Failed to delete branch");
+					if (!owner.repoManager.DeleteNonActiveBranch(branch)) MainWindow.singleton.ShowMessageOverlay("Error", "Failed to delete branch");
 					MainWindow.singleton.HideProcessingOverlay();
 				});
 			});
@@ -223,22 +228,36 @@ namespace GitItGUI.UI.Screens.RepoTabs
 			{
 				if (result != MessageOverlayResults.Ok) return;
 				MainWindow.singleton.ShowProcessingOverlay();
-				RepoScreen.singleton.repoManager.dispatcher.InvokeAsync(delegate()
+				owner.repoManager.dispatcher.InvokeAsync(delegate()
 				{
-					if (!RepoScreen.singleton.repoManager.PruneRemoteBranches()) MainWindow.singleton.ShowMessageOverlay("Error", "Failed to prune remote branches");
+					if (!owner.repoManager.PruneRemoteBranches() && owner.repoManager.CanceledCommand == null)
+						MainWindow.singleton.ShowMessageOverlay("Error", "Failed to prune remote branches");
 					MainWindow.singleton.HideProcessingOverlay();
 				});
 			});
 		}
 
+		private void fetchMenuItem_Click(object sender, RoutedEventArgs e)
+		{
+			var manager = owner.repoManager;
+			MainWindow.singleton.ShowProcessingOverlay();
+			manager.dispatcher.InvokeAsync(() =>
+			{
+				if (manager.Fetch()) manager.Refresh();
+				else if (manager.CanceledCommand == null)
+					MainWindow.singleton.ShowMessageOverlay("Fetch failed", manager.repository.lastError);
+				MainWindow.singleton.HideProcessingOverlay();
+			});
+		}
+
 		private void pullMenuItem_Click(object sender, RoutedEventArgs e)
 		{
-			ChangesTab.singleton.pullButton_Click(null, null);
+			owner.Changes.pullButton_Click(null, null);
 		}
 
 		private void pushMenuItem_Click(object sender, RoutedEventArgs e)
 		{
-			ChangesTab.singleton.pushButton_Click(null, null);
+			owner.Changes.pushButton_Click(null, null);
 		}
 	}
 }

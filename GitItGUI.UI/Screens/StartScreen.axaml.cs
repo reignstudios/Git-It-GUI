@@ -72,7 +72,7 @@ namespace GitItGUI.UI.Screens
 					}
 				};
 				ToolTip.SetTip(item, repo);
-				item.DoubleTapped += (_, _) => RepoScreen.singleton.OpenRepo(repo);
+				item.DoubleTapped += async (_, _) => await MainWindow.singleton.OpenRepository(repo);
 
 				var openFolder = new MenuItem { Header = "Open folder path" };
 				openFolder.Click += (_, _) =>
@@ -99,14 +99,14 @@ namespace GitItGUI.UI.Screens
 			if (e.Key == Key.Enter && historyListBox.SelectedItem is ListBoxItem { Tag: string repo })
 			{
 				e.Handled = true;
-				RepoScreen.singleton.OpenRepo(repo);
+				_ = MainWindow.singleton.OpenRepository(repo);
 			}
 		}
 
 		private async void openButton_Click(object sender, RoutedEventArgs e)
 		{
 			string folderPath = await PlatformUtils.SelectFolderAsync("Open repository");
-			if (folderPath != null) RepoScreen.singleton.OpenRepo(folderPath);
+			if (folderPath != null) _ = MainWindow.singleton.OpenRepository(folderPath);
 		}
 
 		private void cloneButton_Click(object sender, RoutedEventArgs e)

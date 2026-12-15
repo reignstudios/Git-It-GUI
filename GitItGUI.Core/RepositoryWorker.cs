@@ -11,6 +11,7 @@ public sealed class RepositoryWorker : IDisposable
 	private readonly BlockingCollection<Action> queue = new();
 	private readonly Thread thread;
 	public event Action<Exception> Failed;
+	internal event Action Starting;
 
 	internal RepositoryWorker()
 	{
@@ -37,7 +38,11 @@ public sealed class RepositoryWorker : IDisposable
 	{
 		foreach (var operation in queue.GetConsumingEnumerable())
 		{
-			try { operation(); }
+			try
+			{
+				Starting?.Invoke();
+				operation();
+			}
 			catch (Exception ex)
 			{
 				DebugLog.LogError(ex);

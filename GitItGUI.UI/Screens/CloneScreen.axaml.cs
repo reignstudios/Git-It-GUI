@@ -43,7 +43,7 @@ namespace GitItGUI.UI.Screens
 				return;
 			}
 
-			RepoScreen.singleton.CloneRepo(clonePathTextBox.Text, repoUrlTextBox.Text);
+			_ = MainWindow.singleton.CloneRepository(clonePathTextBox.Text, repoUrlTextBox.Text);
 		}
 
 		private void cancelButton_Click(object sender, RoutedEventArgs e)

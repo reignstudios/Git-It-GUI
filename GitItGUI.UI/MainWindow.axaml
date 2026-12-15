@@ -6,12 +6,24 @@
         Title="Git-It-GUI" Width="1150" Height="760" MinWidth="1000" MinHeight="650"
         WindowStartupLocation="CenterScreen">
   <Grid>
-    <Grid x:Name="screens">
-      <screens:StartScreen x:Name="startScreen"/>
-      <screens:RepoScreen x:Name="repoScreen" IsVisible="False"/>
-      <screens:SettingsScreen x:Name="settingsScreen" IsVisible="False"/>
-      <screens:CloneScreen x:Name="cloneScreen" IsVisible="False"/>
-      <screens:CreateScreen x:Name="createScreen" IsVisible="False"/>
+    <Grid x:Name="screens" RowDefinitions="Auto,*">
+      <Border x:Name="repositoryBar" IsVisible="False" Padding="12,7"
+              BorderThickness="0,0,0,1" BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+              Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+          <Button x:Name="home" Content="Home" Click="HomeClick" ToolTip.Tip="Recent repositories and settings"/>
+          <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="repositoryTabs" Orientation="Horizontal" Spacing="6"/>
+          </ScrollViewer>
+          <Button Grid.Column="2" Content="+ Open" Click="OpenClick" ToolTip.Tip="Open another repository (Ctrl+O)"/>
+        </Grid>
+      </Border>
+      <Grid Grid.Row="1" x:Name="pages">
+        <screens:StartScreen x:Name="startScreen"/>
+        <screens:SettingsScreen x:Name="settingsScreen" IsVisible="False"/>
+        <screens:CloneScreen x:Name="cloneScreen" IsVisible="False"/>
+        <screens:CreateScreen x:Name="createScreen" IsVisible="False"/>
+      </Grid>
     </Grid>
     <Grid x:Name="overlays">
       <overlays:ProcessingOverlay x:Name="processingOverlay" IsVisible="False"/>
