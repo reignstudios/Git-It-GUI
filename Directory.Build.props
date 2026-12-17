@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <!-- Tagged builds override Version on the MSBuild command line. -->
-    <VersionPrefix>2.0.0</VersionPrefix>
+    <VersionPrefix>2.0.1</VersionPrefix>
     <Company>Reign Studios</Company>
   </PropertyGroup>
 </Project>
