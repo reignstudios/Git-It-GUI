@@ -375,14 +375,15 @@ namespace GitCommander
 			lock (this) return Git("--literal-pathspecs", "rm", "--", filename);
 		}
 
-		public bool InitPullSubmodules()
+		// Only download submodules that have no checkout yet. Updating the others would
+		// rewind work in progress to the recorded commit and hide it from the change list.
+		public bool InitMissingSubmodules()
 		{
-			lock (this) return Git("submodule", "update", "--progress", "--init", "--recursive");
-		}
-
-		public bool PullSubmodules()
-		{
-			lock (this) return Git("submodule", "update", "--progress", "--recursive");
+			lock (this)
+			{
+				return missingSubmodules.Count == 0 || Git(["--literal-pathspecs", "submodule", "update", "--progress",
+					"--init", "--recursive", "--", .. missingSubmodules]);
+			}
 		}
 
 		public bool Fetch()
@@ -397,7 +398,9 @@ namespace GitCommander
 
 		public bool Pull()
 		{
-			lock (this) return Git("pull", "--progress");
+			// Conflicts are resolved by committing a merge. Never let pull.rebase start a
+			// rebase, and don't depend on a configured strategy for diverged branches.
+			lock (this) return Git("pull", "--progress", "--no-rebase");
 		}
 
 		public bool Push()

@@ -60,6 +60,7 @@ namespace GitCommander
 		private static string CancelableCommand(string[] args, string terminalCommand)
 		{
 			if (terminalCommand != null) return "terminal command";
+			if (args is ["--literal-pathspecs", .. var rest]) args = rest;
 			// Don't offer forced cancellation of local index/working tree edits.
 			return args switch
 			{

@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace GitCommander
@@ -10,7 +12,7 @@ namespace GitCommander
 	{
 		public bool isOpen { get; private set; }
 		public bool hasSubmodules { get; private set; }
-		public bool areSubmodulesInit { get; private set; }
+		public IReadOnlyList<string> missingSubmodules { get; private set; } = [];
 		public string lastResult { get; private set; }
 		public string lastError { get; private set; }
 		public string repoURL { get; private set; }
@@ -24,7 +26,8 @@ namespace GitCommander
 		{
 			lock (this)
 			{
-				isOpen = hasSubmodules = areSubmodulesInit = false;
+				isOpen = hasSubmodules = false;
+				missingSubmodules = [];
 				lastResult = lastError = repoURL = repoPath = gitDirectory = null;
 				lfs.Close();
 			}
@@ -69,7 +72,9 @@ namespace GitCommander
 					if (!Git("submodule", "status")) return false;
 					var modules = lastResult.Split('\n', StringSplitOptions.RemoveEmptyEntries);
 					hasSubmodules = modules.Length > 0;
-					areSubmodulesInit = hasSubmodules && Array.TrueForAll(modules, line => line[0] != '-');
+					// "-<commit> <path>": not initialized. Such a line has no trailing description.
+					missingSubmodules = [.. modules.Where(line => line[0] == '-' && line.IndexOf(' ') > 0)
+						.Select(line => line[(line.IndexOf(' ') + 1)..].TrimEnd('\r'))];
 				}
 
 				if (!GetSetting(SignatureLocations.Any, "remote.origin.url", out var origin)) return false;

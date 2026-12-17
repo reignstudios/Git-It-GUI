@@ -230,26 +230,9 @@ namespace GitItGUI.Core
 							}
 						}
 
-						// submodules
-						if (repository.hasSubmodules)
-						{
-							if (repository.areSubmodulesInit)
-							{
-								if (!repository.PullSubmodules())
-								{
-									DebugLog.LogError("Failed to pull submodules: " + repository.lastError);
-									return false;
-								}
-							}
-							else
-							{
-								if (!repository.InitPullSubmodules())
-								{
-									DebugLog.LogError("Failed to init and pull submodules: " + repository.lastError);
-									return false;
-								}
-							}
-						}
+						// The repository is still usable without its submodules, e.g. when offline.
+						if (!repository.InitMissingSubmodules())
+							DebugLog.LogWarning("Could not download submodules: " + repository.lastError);
 					}
 				}
 				catch (Exception e)

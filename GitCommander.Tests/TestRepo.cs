@@ -7,6 +7,14 @@ internal sealed class TestRepo : IDisposable
 {
 	public string Path { get; } = Directory.CreateTempSubdirectory("GitItGUI test ").FullName;
 
+	static TestRepo()
+	{
+		// Submodule tests clone from local folders, which Git only allows on request.
+		Environment.SetEnvironmentVariable("GIT_CONFIG_KEY_0", "protocol.file.allow");
+		Environment.SetEnvironmentVariable("GIT_CONFIG_VALUE_0", "always");
+		Environment.SetEnvironmentVariable("GIT_CONFIG_COUNT", "1");
+	}
+
 	public TestRepo()
 	{
 		Git("init", "-b", "main");
