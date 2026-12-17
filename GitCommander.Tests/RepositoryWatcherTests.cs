@@ -49,6 +49,30 @@ public class RepositoryWatcherTests : IDisposable
 	}
 
 	[Fact]
+	public void CoalescedDirectoryEventsDoNotMaskRealGitChanges()
+	{
+		string heads = Directory.CreateDirectory(Path.Combine(GitDirectory, "refs", "heads")).FullName;
+		string branch = Path.Combine(heads, "main");
+		string index = Path.Combine(GitDirectory, "index");
+		File.WriteAllText(branch, "tip");
+		File.WriteAllText(index, "index");
+		using var watcher = new RepositoryWatcher(WorkTree, GitDirectory);
+
+		// Replay both notifications from one macOS event, even on Windows and Linux.
+		foreach (var change in new[] { WatcherChangeTypes.Changed, WatcherChangeTypes.Created })
+		{
+			Assert.False(watcher.Relevant(GitDirectory, change));
+			Assert.False(watcher.Relevant(heads, change));
+			Assert.False(watcher.Relevant(branch + ".lock", change));
+			Assert.True(watcher.Relevant(branch, change));
+			Assert.True(watcher.Relevant(index, change));
+		}
+		Assert.True(watcher.Relevant(branch, WatcherChangeTypes.Renamed));
+		Assert.True(watcher.Relevant(heads, WatcherChangeTypes.Renamed));
+		Assert.True(watcher.Relevant(GitDirectory, WatcherChangeTypes.Deleted));
+	}
+
+	[Fact]
 	public async Task GitNoiseAndDirectoryTimestampsDoNotInvalidateStatus()
 	{
 		Directory.CreateDirectory(Path.Combine(GitDirectory, "refs", "heads"));

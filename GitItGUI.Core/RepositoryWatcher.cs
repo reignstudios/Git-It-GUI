@@ -74,11 +74,13 @@ internal sealed class RepositoryWatcher : IDisposable
 			Interlocked.Exchange(ref dirty, 1);
 	}
 
-	private bool Relevant(string path, WatcherChangeTypes change)
+	internal bool Relevant(string path, WatcherChangeTypes change)
 	{
 		string root = Array.FindLast(roots, dir => Contains(dir, path));
 		if (root == workTree || root == null) return true;
-		if (path.Length == root.Length) return change != WatcherChangeTypes.Changed;
+		// FSEvents can report Created alongside Changed when a recently created
+		// directory's timestamp changes. The Git root already existed at startup.
+		if (path.Length == root.Length) return change is WatcherChangeTypes.Deleted or WatcherChangeTypes.Renamed;
 		if (path.EndsWith(".lock", StringComparison.OrdinalIgnoreCase)) return false;
 
 		// Ignore object writes, reflogs, GUI drafts and activity in other worktrees.
@@ -90,8 +92,11 @@ internal sealed class RepositoryWatcher : IDisposable
 			"rebase-apply" or "rebase-merge" or "sequencer")
 			&& !name.EndsWith("_HEAD", StringComparison.Ordinal)) return false;
 
-		// Creating a lock file can also change its parent directory's timestamp.
-		return change != WatcherChangeTypes.Changed || !Directory.Exists(path);
+		// Lock files also touch their parent directories. Track the actual ref
+		// files, including renames from .lock, not the creation of a namespace.
+		if (change == WatcherChangeTypes.Changed || (change == WatcherChangeTypes.Created && name is "refs"))
+			return !Directory.Exists(path);
+		return true;
 	}
 
 	public void Dispose()

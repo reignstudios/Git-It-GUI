@@ -241,23 +241,23 @@ var manager = original.repoManager;
 var workspace = window.FindControl<Grid>("screens");
 draft.Focus();
 window.ShowProcessingOverlay();
-window.UpdateLayout();
-AvaloniaHeadlessPlatform.ForceRenderTimerTick();
 var centre = new Point(window.ClientSize.Width / 2, window.ClientSize.Height / 2);
 bool Hits(Point point, Visual target) => window.InputHitTest(point) is Visual hit && (hit == target || target.IsVisualAncestorOf(hit));
+// Hit testing uses the last rendered frame, which can lag behind layout. Pump
+// the dispatcher until the overlay owns that frame or the quiet period expires.
+Wait(() => Hits(centre, processing) || !processing.Pending);
 if (!window.Busy || !processing.Pending || dialog.Opacity != 0 || processing.Background != Avalonia.Media.Brushes.Transparent ||
 	!workspace.IsEnabled || !draft.IsFocused)
 	throw new Exception("A starting operation should not change what is on screen");
-if (!Hits(centre, processing) || Hits(centre, dialog) || !Hits(new Point(5, 5), processing))
+if (Hits(centre, dialog) || !Hits(new Point(5, 5), processing))
 	throw new Exception("A starting operation should own pointer input without offering Cancel");
 if (!Press(Key.Tab, primary) || window.ActiveRepository != original || !Press(Key.A, KeyModifiers.None))
 	throw new Exception("A starting operation should swallow key presses");
 window.HideProcessingOverlay();
 if (window.Busy || !draft.IsFocused || Press(Key.A, KeyModifiers.None)) throw new Exception("A short operation should leave focus alone");
 window.ShowProcessingOverlay();
-Wait(() => !processing.Pending);
-AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-if (dialog.Opacity != 1 || processing.Background == Avalonia.Media.Brushes.Transparent || workspace.IsEnabled || !Hits(centre, dialog))
+Wait(() => !processing.Pending && Hits(centre, dialog));
+if (dialog.Opacity != 1 || processing.Background == Avalonia.Media.Brushes.Transparent || workspace.IsEnabled)
 	throw new Exception("A longer operation should show the dialog and disable the workspace");
 var version = manager.dispatcher.RunAsync(() => manager.repository.RunGenericCmd("git version"));
 Wait(() => version.IsCompletedSuccessfully && output.Text?.StartsWith("git version ") == true);

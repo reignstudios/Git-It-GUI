@@ -242,10 +242,13 @@ public class StatusTests
 		source.Git("commit", "--allow-empty", "-m", "initial");
 		var repo = new Repository();
 		Assert.True(repo.Clone(source.Path, target.Path, out var folder), repo.lastError);
+		Assert.Equal(Path.GetFileName(source.Path), folder);
 		string root = Path.Combine(target.Path, folder);
 		var subfolder = Directory.CreateDirectory(Path.Combine(root, "nested"));
 		Assert.True(repo.Open(subfolder.FullName), repo.lastError);
-		Assert.Equal(root, repo.repoPath);
+		// Git resolves symlinked ancestors such as /var -> /private/var on macOS.
+		string parent = Path.GetFullPath(target.Git("rev-parse", "--show-toplevel"));
+		Assert.Equal(Path.Combine(parent, folder), repo.repoPath);
 		Assert.False(repo.Clone(source.Path, target.Path, out _));
 		Assert.NotEmpty(repo.lastError);
 	}
