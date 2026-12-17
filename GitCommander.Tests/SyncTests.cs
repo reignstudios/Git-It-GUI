@@ -72,6 +72,28 @@ public class SyncTests
 	}
 
 	[Fact]
+	public void FailedPullQuotesGitsReasonWithoutTransferCounters()
+	{
+		var (source, local) = Diverged("theirs\n", null);
+		using (source)
+		using (local)
+		{
+			string path = Path.Combine(local.Path, "shared.txt");
+			File.WriteAllText(path, "unsaved work\n");
+			var repo = local.Open();
+			var progress = new List<string>();
+			repo.StdCallback += line => { lock (progress) progress.Add(line); };
+			Assert.False(repo.Pull());
+			Assert.Contains(progress, line => line.Contains("% ("));
+			Assert.Contains("would be overwritten by merge", repo.lastError);
+			Assert.Contains("shared.txt", repo.lastError);
+			Assert.DoesNotContain("%", repo.lastError);
+			Assert.Equal("unsaved work\n", File.ReadAllText(path));
+			Assert.False(File.Exists(Path.Combine(repo.gitDirectory, "MERGE_HEAD")));
+		}
+	}
+
+	[Fact]
 	public void StatusCountsCommitsAgainstTheTrackingRefWithoutContactingTheRemote()
 	{
 		var (source, local) = Diverged(null, null);

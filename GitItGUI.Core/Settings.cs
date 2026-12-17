@@ -53,7 +53,8 @@ namespace GitItGUI.Core
 			try
 			{
 				var xml = new XmlSerializer(typeof(T));
-				using (var stream = new FileStream(filename, FileMode.Open, FileAccess.Read, FileShare.None))
+				// A second window may be reading the same settings.
+				using (var stream = new FileStream(filename, FileMode.Open, FileAccess.Read, FileShare.Read))
 				{
 					return (T)xml.Deserialize(stream);
 				}

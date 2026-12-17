@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Text;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Threading;
 using GitCommander;
 using GitItGUI.Core;
@@ -52,14 +53,25 @@ namespace GitItGUI.UI.Overlays
 			}
 		}
 
+		// Most operations (staging a file, a refresh after switching back to the window)
+		// finish before anyone could read the dialog. Showing it would only flash.
+		private static readonly TimeSpan revealDelay = TimeSpan.FromMilliseconds(300);
 		private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
 		private readonly Stopwatch elapsed = new();
+		private readonly IBrush shade;
 		private RepoManager manager;
 		private Feedback feedback;
+
+		/// <summary>
+		/// The operation has started and input is blocked, but the dialog is not shown yet.
+		/// </summary>
+		public bool Pending { get; private set; }
+		public event Action Revealed;
 
 		public ProcessingOverlay()
 		{
 			InitializeComponent();
+			shade = Background;
 			timer.Tick += (_, _) => UpdateFeedback();
 		}
 
@@ -78,13 +90,33 @@ namespace GitItGUI.UI.Overlays
 			elapsed.Restart();
 			UpdateFeedback();
 			timer.Start();
+			SetPending(true);
 			IsVisible = true;
+		}
+
+		private void SetPending(bool pending)
+		{
+			// Invisible but present: the transparent overlay still covers the window for
+			// pointer input, while a click can't land on a Cancel button nobody has seen yet.
+			Pending = pending;
+			Background = pending ? Brushes.Transparent : shade;
+			var dialog = (Control)Content;
+			dialog.Opacity = pending ? 0 : 1;
+			dialog.IsHitTestVisible = !pending;
+		}
+
+		private void Reveal()
+		{
+			if (!Pending) return;
+			SetPending(false);
+			Revealed?.Invoke();
 		}
 
 		public void End()
 		{
 			timer.Stop();
 			elapsed.Stop();
+			Pending = false;
 			if (manager != null)
 			{
 				manager.CommandStarted -= feedback.Started;
@@ -99,6 +131,7 @@ namespace GitItGUI.UI.Overlays
 
 		private void UpdateFeedback()
 		{
+			if (elapsed.Elapsed >= revealDelay) Reveal();
 			elapsedText.Text = $@"Elapsed {elapsed.Elapsed:hh\:mm\:ss}";
 			// Don't replace selected text while the user is copying diagnostics.
 			if (outputTextBox.SelectionStart != outputTextBox.SelectionEnd) return;

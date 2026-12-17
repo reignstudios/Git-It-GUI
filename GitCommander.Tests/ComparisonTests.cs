@@ -51,6 +51,29 @@ public class ComparisonTests
 	}
 
 	[Fact]
+	public void FilesAreClassifiedByContentAndStayReadableWhileOpenElsewhere()
+	{
+		using var test = new TestRepo();
+		// .unity is on the default LFS list, but scenes are usually YAML text.
+		string path = Path.Combine(test.Path, "scene.unity");
+		File.WriteAllText(path, "%YAML 1.1\n");
+		var repo = test.Open();
+		Assert.True(repo.GetFileState("scene.unity", out var file, false));
+
+		// An editor keeps the file open for writing.
+		using var editor = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+		Assert.False(Tools.IsBinaryFileData(path));
+		Assert.Equal("%YAML 1.1\n", FileComparison.Read(repo, file, false).RightText);
+		using (var reader = new StreamReader(Tools.OpenShared(path)))
+			Assert.Equal("%YAML 1.1\n", reader.ReadToEnd());
+
+		editor.Seek(0, SeekOrigin.End);
+		editor.WriteByte(0);
+		editor.Flush();
+		Assert.True(Tools.IsBinaryFileData(path));
+	}
+
+	[Fact]
 	public void ParsesMultipleBlocksIncludingDiff3AndPreservesSurroundingText()
 	{
 		const string text = "prefix\r\n<<<<<<< HEAD\r\nours\r\n||||||| base\r\nold\r\n=======\r\ntheirs\r\n>>>>>>> other\r\n" +

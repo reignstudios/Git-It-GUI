@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using GitItGUI.Core;
@@ -31,8 +32,14 @@ public partial class MainWindow : Window
 		InitializeComponent();
 		foreach (var overlay in overlays.Children)
 			overlay.PropertyChanged += OverlayChanged;
+		processingOverlay.Revealed += UpdateOverlays;
+		// A brief operation leaves the workspace enabled (see UpdateOverlays), so keep
+		// keystrokes from starting a second operation or editing text behind it.
+		AddHandler(KeyDownEvent, BlockInput, RoutingStrategies.Tunnel);
+		AddHandler(TextInputEvent, BlockInput, RoutingStrategies.Tunnel);
 		startScreen.Init();
-		KeyDown += WorkspaceKeyDown;
+		// Before Avalonia's focus navigation, which would use up Ctrl+Tab to move the focus.
+		AddHandler(KeyDownEvent, WorkspaceKeyDown, RoutingStrategies.Tunnel);
 		Title += " v" + VersionInfo.version;
 		// Restore the normal size, not desktop coordinates from a previous monitor layout.
 		if (settings.winWidth > 0 && settings.winHeight > 0)
@@ -54,7 +61,7 @@ public partial class MainWindow : Window
 
 		Activated += (_, _) =>
 		{
-			if (screens.IsEnabled) ActiveRepository?.RefreshIfDirty();
+			if (!Busy) ActiveRepository?.RefreshIfDirty();
 		};
 		// Embedded/headless windows don't launch a network update check.
 		if (Application.Current.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)
@@ -88,19 +95,34 @@ public partial class MainWindow : Window
 			ShowMessageOverlay("Git setup", error, MessageOverlayTypes.Ok, _ => Close());
 	});
 
+	/// <summary>True while a dialog or a running operation owns the window's input.</summary>
+	public bool Busy => overlays.Children.Any(control => control.IsVisible);
+
 	private void OverlayChanged(object sender, AvaloniaPropertyChangedEventArgs e)
 	{
-		if (e.Property != IsVisibleProperty) return;
+		if (e.Property == IsVisibleProperty) UpdateOverlays();
+	}
+
+	private void UpdateOverlays()
+	{
 		// Block keyboard input as well as pointer input behind the topmost dialog.
 		var top = overlays.Children.LastOrDefault(control => control.IsVisible);
-		screens.IsEnabled = top == null;
+		// Until the processing dialog appears it only swallows input. Disabling the
+		// workspace for a moment would grey it out and drop the keyboard focus.
+		screens.IsEnabled = top == null || (top == processingOverlay && processingOverlay.Pending);
 		foreach (var overlay in overlays.Children)
 			overlay.IsEnabled = !overlay.IsVisible || overlay == top;
 	}
 
+	private void BlockInput(object sender, RoutedEventArgs e)
+	{
+		if (processingOverlay.Pending && overlays.Children.LastOrDefault(control => control.IsVisible) == processingOverlay)
+			e.Handled = true;
+	}
+
 	protected override void OnClosing(WindowClosingEventArgs e)
 	{
-		if (screens != null && !screens.IsEnabled) e.Cancel = true;
+		if (screens != null && Busy) e.Cancel = true;
 		base.OnClosing(e);
 	}
 
@@ -143,7 +165,7 @@ public partial class MainWindow : Window
 			if (selected) Dispatcher.UIThread.Post(() => tab.Header.BringIntoView(), DispatcherPriority.Loaded);
 		}
 		if (screen == startScreen) startScreen.Refresh();
-		if (screens.IsEnabled) ActiveRepository?.RefreshIfDirty();
+		if (!Busy) ActiveRepository?.RefreshIfDirty();
 	});
 
 	public void ShowProcessingOverlay() => OnUI(() => processingOverlay.Begin((opening ?? ActiveRepository)?.repoManager));

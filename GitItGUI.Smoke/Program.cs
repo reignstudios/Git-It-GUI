@@ -4,12 +4,15 @@ using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using GitCommander;
 using GitCommander.Tests;
 using GitItGUI.UI;
+using GitItGUI.UI.Images;
 using GitItGUI.UI.Overlays;
 using GitItGUI.UI.Screens;
 using GitItGUI.UI.Screens.RepoTabs;
@@ -58,9 +61,34 @@ RepoScreen Open(TestRepo repo)
 	var opening = window.OpenRepository(repo.Path);
 	Wait(() => opening.IsCompleted);
 	opening.GetAwaiter().GetResult();
-	Wait(() => window.ActiveRepository?.IsEffectivelyEnabled == true);
+	Wait(() => window.ActiveRepository != null && !window.Busy);
 	return window.ActiveRepository;
 }
+
+MessageOverlay Message(string title)
+{
+	var message = window.FindControl<MessageOverlay>("messageOverlay");
+	Wait(() => message.IsVisible && message.FindControl<TextBlock>("titleTextBox").Text == title);
+	return message;
+}
+string MessageText(MessageOverlay message) => message.FindControl<SelectableTextBlock>("messageLabel").Text;
+void Dismiss(MessageOverlay message)
+{
+	Click(message.FindControl<Button>("okButton"));
+	Wait(() => !window.Busy);
+}
+
+// Opening a folder that is not a repository reports Git's reason, not a generic sentence.
+var plain = Directory.CreateTempSubdirectory("GitItGUI plain ");
+try
+{
+	var failed = window.OpenRepository(plain.FullName);
+	var refused = Message("Unable to open repository");
+	if (!MessageText(refused).Contains("not a git repository")) throw new Exception("Expected Git's own error: " + MessageText(refused));
+	Dismiss(refused);
+	Wait(() => failed.IsCompleted);
+}
+finally { plain.Delete(true); }
 
 var original = Open(first);
 var changes = original.FindControl<ChangesTab>("changesTab");
@@ -82,10 +110,56 @@ other.Refresh();
 Wait(() => sync.Text == "Remote has new commits" && !dot.Classes.Contains("synced"));
 second.Git("pull");
 other.QuickRefresh();
-Wait(() => sync.Text == "Up to date" && other.IsEffectivelyEnabled);
+Wait(() => sync.Text == "Up to date" && !window.Busy);
 if (other.repoManager.head.Commit != hub.Git("rev-parse", "HEAD")) throw new Exception("Expected the pulled commit");
 if (original.FindControl<TextBlock>("syncStatus").Text != "Local changes · No upstream branch")
 	throw new Exception("Unexpected status for a repository without a remote");
+
+// A failed pull explains itself with Git's message and leaves the work alone.
+File.WriteAllText(Path.Combine(hub.Path, "notes.txt"), "remote edit\n");
+hub.Git("commit", "-am", "remote edit");
+File.WriteAllText(Path.Combine(second.Path, "notes.txt"), "local edit\n");
+Click(other.FindControl<ChangesTab>("changesTab").FindControl<Button>("pullButton"));
+var rejected = Message("Error");
+if (!MessageText(rejected).StartsWith("Failed to pull changes\n\n") || !MessageText(rejected).Contains("would be overwritten by merge") ||
+	MessageText(rejected).Contains('%'))
+	throw new Exception("Expected Git's reason without progress counters: " + MessageText(rejected));
+Dismiss(rejected);
+if (File.ReadAllText(Path.Combine(second.Path, "notes.txt")) != "local edit\n") throw new Exception("A failed pull changed the file");
+second.Git("checkout", "--", "notes.txt");
+other.Refresh();
+Wait(() => sync.Text == "1 behind" && !window.Busy);
+second.Git("pull");
+other.QuickRefresh();
+Wait(() => sync.Text == "Up to date" && !window.Busy);
+File.WriteAllText(Path.Combine(second.Path, "notes.txt"), "one\ntwo\nthree\n");
+second.Git("commit", "-am", "restore");
+other.QuickRefresh();
+Wait(() => sync.Text == "1 ahead" && !window.Busy);
+
+// Shortcuts need the exact chord: AltGr is reported as Ctrl+Alt on Windows.
+var primary = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+bool Press(Key key, KeyModifiers modifiers)
+{
+	var args = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers };
+	window.RaiseEvent(args);
+	return args.Handled;
+}
+if (Press(Key.W, primary | KeyModifiers.Alt) || Press(Key.O, primary | KeyModifiers.Alt) || Press(Key.W, primary | KeyModifiers.Shift) ||
+	bar.Children.Count != 2 || window.ActiveRepository != other)
+	throw new Exception("A key combination with extra modifiers acted as a shortcut");
+// Focus navigation must not take Ctrl+Tab for itself when a control has the focus.
+other.FindControl<ChangesTab>("changesTab").FindControl<TextBox>("commitMessageTextBox").Focus();
+if (!Press(Key.Tab, primary | KeyModifiers.Shift) || window.ActiveRepository != original)
+	throw new Exception("Expected the previous repository");
+if (!Press(Key.Tab, primary) || window.ActiveRepository != other) throw new Exception("Expected the next repository");
+
+// A file listed on both sides shows what happened on each side.
+if (ImagePool.GetImage(FileStates.ModifiedInIndex | FileStates.DeletedFromWorkdir, true) != ImagePool.modifiedImage ||
+	ImagePool.GetImage(FileStates.ModifiedInIndex | FileStates.DeletedFromWorkdir, false) != ImagePool.deletedImage ||
+	ImagePool.GetImage(FileStates.DeletedFromIndex | FileStates.NewInWorkdir, true) != ImagePool.deletedImage ||
+	ImagePool.GetImage(FileStates.Conflicted | FileStates.ModifiedInIndex, false) != ImagePool.conflictedImage)
+	throw new Exception("File icons do not match their list");
 if (Open(first) != original || draft.Text != "first draft" || bar.Children.Count != 2)
 	throw new Exception("Switching repositories lost the original session");
 if (!bar.Children[0].Classes.Contains("active") || bar.Children[1].Classes.Contains("active"))
@@ -113,8 +187,39 @@ void Apply(string list, string button)
 	Click(action);
 	Wait(() => diff.IndexChanged && diff.FindControl<TextBlock>("stageStatus").Text.StartsWith("Index updated"));
 	diff.Close();
-	Wait(() => original.IsEffectivelyEnabled);
+	Wait(() => !window.Busy);
 }
+
+// A refresh keeps the selected file and the reading position of its preview.
+var unstaged = changes.FindControl<ListBox>("unstagedChangesListBox");
+var preview = changes.FindControl<SelectableTextBlock>("previewTextBox");
+var previewScroll = changes.FindControl<ScrollViewer>("previewScroll");
+string Shown() => string.Concat(preview.Inlines.OfType<Avalonia.Controls.Documents.Run>().Select(run => run.Text));
+File.WriteAllLines(Path.Combine(first.Path, "long.txt"), Enumerable.Range(1, 400).Select(line => "line " + line));
+original.QuickRefresh();
+Wait(() => unstaged.ItemCount == 2 && !window.Busy);
+unstaged.SelectedItem = unstaged.Items.Cast<FileState>().Single(file => file.filename == "long.txt");
+Wait(() => Shown().Contains("line 400") && previewScroll.Extent.Height > previewScroll.Viewport.Height);
+previewScroll.Offset = new Vector(0, 300);
+int emptied = 0;
+void CountEmpty(object sender, EventArgs e) { if (preview.Inlines.Count == 0) emptied++; }
+preview.LayoutUpdated += CountEmpty;
+File.AppendAllText(Path.Combine(first.Path, "long.txt"), "line 401\n");
+original.QuickRefresh();
+Wait(() => Shown().Contains("line 401") && !window.Busy);
+preview.LayoutUpdated -= CountEmpty;
+if ((unstaged.SelectedItem as FileState)?.filename != "long.txt" || unstaged.SelectedItems.Count != 1)
+	throw new Exception("Refreshing lost the selected file");
+if (previewScroll.Offset.Y != 300 || emptied != 0)
+	throw new Exception($"Refreshing reset the preview (offset {previewScroll.Offset.Y}, shown empty {emptied} times)");
+if (changes.FindControl<TextBlock>("previewName").Text != "long.txt" || !changes.FindControl<Button>("compareButton").IsEnabled)
+	throw new Exception("Refreshing detached the preview from its file");
+// A file that is gone is no longer previewed.
+File.Delete(Path.Combine(first.Path, "long.txt"));
+original.QuickRefresh();
+Wait(() => unstaged.ItemCount == 1 && !window.Busy);
+if (unstaged.SelectedItem != null || preview.Inlines.Count != 0 || changes.FindControl<Button>("compareButton").IsEnabled)
+	throw new Exception("Expected an empty preview after its file disappeared");
 
 Apply("unstagedChangesListBox", "applyLine");
 if (first.Git("show", ":notes.txt") != "first\ntwo\nthree" || second.Git("status", "--porcelain") != "")
@@ -131,7 +236,29 @@ var dialog = (Border)processing.Content;
 var controls = (Grid)status.Parent;
 var layout = () => (dialog.Bounds, controls.Bounds, status.Bounds, cancel.Bounds, output.Bounds);
 var manager = original.repoManager;
+
+// Short operations never show the dialog; they only hold input for a moment.
+var workspace = window.FindControl<Grid>("screens");
+draft.Focus();
 window.ShowProcessingOverlay();
+window.UpdateLayout();
+AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+var centre = new Point(window.ClientSize.Width / 2, window.ClientSize.Height / 2);
+bool Hits(Point point, Visual target) => window.InputHitTest(point) is Visual hit && (hit == target || target.IsVisualAncestorOf(hit));
+if (!window.Busy || !processing.Pending || dialog.Opacity != 0 || processing.Background != Avalonia.Media.Brushes.Transparent ||
+	!workspace.IsEnabled || !draft.IsFocused)
+	throw new Exception("A starting operation should not change what is on screen");
+if (!Hits(centre, processing) || Hits(centre, dialog) || !Hits(new Point(5, 5), processing))
+	throw new Exception("A starting operation should own pointer input without offering Cancel");
+if (!Press(Key.Tab, primary) || window.ActiveRepository != original || !Press(Key.A, KeyModifiers.None))
+	throw new Exception("A starting operation should swallow key presses");
+window.HideProcessingOverlay();
+if (window.Busy || !draft.IsFocused || Press(Key.A, KeyModifiers.None)) throw new Exception("A short operation should leave focus alone");
+window.ShowProcessingOverlay();
+Wait(() => !processing.Pending);
+AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+if (dialog.Opacity != 1 || processing.Background == Avalonia.Media.Brushes.Transparent || workspace.IsEnabled || !Hits(centre, dialog))
+	throw new Exception("A longer operation should show the dialog and disable the workspace");
 var version = manager.dispatcher.RunAsync(() => manager.repository.RunGenericCmd("git version"));
 Wait(() => version.IsCompletedSuccessfully && output.Text?.StartsWith("git version ") == true);
 if (status.Text != "GitCommander: git version" || output.Text != manager.repository.lastResult)
@@ -198,7 +325,7 @@ first.Git("config", "branch.main.merge", "refs/heads/main");
 var asking = server.AcceptTcpClientAsync();
 original.Refresh();
 var pendingSync = original.FindControl<TextBlock>("syncStatus");
-Wait(() => asking.IsCompleted && original.IsEffectivelyEnabled && pendingSync.Text.EndsWith("Checking remote…"));
+Wait(() => asking.IsCompleted && !window.Busy && pendingSync.Text.EndsWith("Checking remote…"));
 using var question = asking.GetAwaiter().GetResult();
 
 string canceled = null;
@@ -212,7 +339,7 @@ using var unblock = deadline.Token.Register(connection.Dispose);
 Click(bar.Children[0].GetVisualDescendants().OfType<Button>().Single(button => button.Classes.Contains("closeTab")));
 if (deadline.IsCancellationRequested || !pending.IsCompletedSuccessfully || pending.Result || canceled != "fetch")
 	throw new Exception("Closing the tab did not stop the transfer");
-Wait(() => window.ActiveRepository == other && bar.Children.Count == 1 && other.IsEffectivelyEnabled);
+Wait(() => window.ActiveRepository == other && bar.Children.Count == 1 && !window.Busy);
 if (!bar.Children[0].Classes.Contains("active")) throw new Exception("Adjacent tab did not become active");
 if (original.repoManager.repository != null) throw new Exception("Closed repository was not disposed");
 // Closing also stops the unanswered background question instead of leaving Git running.

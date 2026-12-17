@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 namespace GitCommander
@@ -79,6 +80,9 @@ namespace GitCommander
 
 		private bool Git(params string[] args) => Execute(args) == 0;
 
+		[GeneratedRegex(@":\s+\d{1,3}% \(\d+/\d+\)")]
+		private static partial Regex ProgressCounter();
+
 		// Keep stdout separate from Git's progress, warnings and localized diagnostics.
 		// Callers can distinguish expected nonzero statuses (e.g. a missing config key).
 		private int Execute(string[] args, string directory = null, string input = null,
@@ -108,7 +112,9 @@ namespace GitCommander
 			process.ErrorDataReceived += (_, e) =>
 			{
 				if (e.Data is not string line) return;
-				diagnostics.AppendLine(line);
+				// Callers quote the diagnostics in error messages. Keep the transfer
+				// counters of --progress out of them.
+				if (!ProgressCounter().IsMatch(line)) diagnostics.AppendLine(line);
 				if (errorPrefixes.Exists(prefix => line.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
 					customError = true;
 				if (line.StartsWith("warning:", StringComparison.OrdinalIgnoreCase)) StdWarningCallback?.Invoke(line);

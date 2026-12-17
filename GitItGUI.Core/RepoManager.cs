@@ -32,6 +32,8 @@ namespace GitItGUI.Core
 			remove { CommandStarted -= value; CommandOutput -= value; }
 		}
 		public string CanceledCommand { get; private set; }
+		/// <summary>The first failure of the operation the worker is running or has just finished.</summary>
+		public string LastError { get; private set; }
 		private volatile bool disposing;
 		private volatile RepositoryWatcher watcher;
 		public bool HasPendingFileChanges => watcher?.HasChanges == true;
@@ -82,7 +84,7 @@ namespace GitItGUI.Core
 				}
 			}
 			dispatcher = new RepositoryWorker();
-			dispatcher.Starting += () => CanceledCommand = null;
+			dispatcher.Starting += () => CanceledCommand = LastError = null;
 			repository.OperationCanceled += command => CanceledCommand = command;
 			repository.OperationChanged += operation =>
 			{
@@ -150,6 +152,16 @@ namespace GitItGUI.Core
 		{
 			CommandOutput?.Invoke("ERROR: " + line);
 			DebugLog.LogError(line);
+		}
+
+		// Report failures through here so a popup can quote Git instead of a generic
+		// sentence. Later errors in the same operation are usually consequences.
+		private void LogError(string message) => LogError(message, repository?.lastError);
+
+		private void LogError(string message, string gitError)
+		{
+			LastError ??= !string.IsNullOrEmpty(gitError) && message.EndsWith(gitError, StringComparison.Ordinal) ? gitError : message;
+			DebugLog.LogError(message);
 		}
 
 		/// <summary>
@@ -239,7 +251,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("RepoManager.OpenRepo Failed: " + e.Message);
+					LogError("RepoManager.OpenRepo Failed: " + e.Message, e.Message);
 					StopWatching();
 					repository.Close();
 					return false;
@@ -300,7 +312,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Initial commit error: " + e.Message);
+					LogError("Initial commit error: " + e.Message);
 					return false;
 				}
 
@@ -322,7 +334,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Clone error: " + e.Message);
+					LogError("Clone error: " + e.Message);
 					repoPath = null;
 					return false;
 				}
@@ -341,7 +353,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Clone error: " + e.Message);
+					LogError("Clone error: " + e.Message);
 					repoPath = null;
 					return false;
 				}
@@ -366,7 +378,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Update Signature: " + e.Message);
+					LogError("Update Signature: " + e.Message);
 					return false;
 				}
 			}
@@ -409,7 +421,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Add Git-LFS Error: " + e.Message);
+					LogError("Add Git-LFS Error: " + e.Message);
 					return false;
 				}
 			
@@ -463,7 +475,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Remove Git-LFS Error: " + e.Message);
+					LogError("Remove Git-LFS Error: " + e.Message);
 					Environment.Exit(0);// quit for safety as application should restart
 					return false;
 				}
@@ -484,7 +496,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Failed UnpackedObjectCount: " + e.Message);
+					LogError("Failed UnpackedObjectCount: " + e.Message);
 				}
 
 				size = null;
@@ -502,7 +514,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Failed to gc: " + e.Message);
+					LogError("Failed to gc: " + e.Message);
 				}
 			}
 		}
@@ -519,7 +531,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Failed PruneObjectCount: " + e.Message);
+					LogError("Failed PruneObjectCount: " + e.Message);
 				}
 
 				size = null;
@@ -537,7 +549,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Failed to prune lfs files: " + e.Message);
+					LogError("Failed to prune lfs files: " + e.Message);
 				}
 			}
 		}
@@ -554,7 +566,7 @@ namespace GitItGUI.Core
 			}
 			catch (Exception ex)
 			{
-				DebugLog.LogError("Failed to open file: " + ex.Message);
+				LogError("Failed to open file: " + ex.Message);
 			}
 
 			return false;
@@ -572,7 +584,7 @@ namespace GitItGUI.Core
 			}
 			catch (Exception ex)
 			{
-				DebugLog.LogError("Failed to open folder location: " + ex.Message);
+				LogError("Failed to open folder location: " + ex.Message);
 			}
 
 			return false;

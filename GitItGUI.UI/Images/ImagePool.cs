@@ -21,8 +21,18 @@ namespace GitItGUI.UI.Images
 			return new Bitmap(stream);
 		}
 
-		public static Bitmap GetImage(FileStates state)
+		private const FileStates Index = FileStates.NewInIndex | FileStates.DeletedFromIndex | FileStates.ModifiedInIndex |
+			FileStates.RenamedInIndex | FileStates.TypeChangeInIndex;
+		private const FileStates Workdir = FileStates.NewInWorkdir | FileStates.DeletedFromWorkdir | FileStates.ModifiedInWorkdir |
+			FileStates.RenamedInWorkdir | FileStates.TypeChangeInWorkdir;
+
+		/// <summary>
+		/// A file can be listed as both staged and unstaged, e.g. a staged edit that was
+		/// then deleted. Each list shows what happened on its own side.
+		/// </summary>
+		public static Bitmap GetImage(FileStates state, bool staged)
 		{
+			state &= FileStates.Conflicted | (staged ? Index : Workdir);
 			if ((state & FileStates.Conflicted) != 0) return conflictedImage;
 			else if ((state & FileStates.NewInIndex) != 0 || (state & FileStates.NewInWorkdir) != 0) return newImage;
 			else if ((state & FileStates.DeletedFromIndex) != 0 || (state & FileStates.DeletedFromWorkdir) != 0) return deletedImage;

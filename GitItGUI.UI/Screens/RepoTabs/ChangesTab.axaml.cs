@@ -27,6 +27,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 		private RepoScreen owner;
 		private RepoManager Repo => owner.repoManager;
 		private volatile int previewVersion;
+		private bool restoring;
 		internal bool Comparing { get; private set; }
 
 		public ChangesTab()
@@ -53,10 +54,28 @@ namespace GitItGUI.UI.Screens.RepoTabs
 		{
 			SetSimpleMode(AppManager.settings.simpleMode);
 			resolveAllMenuItem.IsEnabled = Repo.ConflictsExistQuick();
-			ClearPreview();
+
+			// A refresh also follows window activation. Keep the selection, and keep the
+			// preview on screen at its reading position until its new content arrives.
+			var list = stagedChangesListBox.SelectedItem != null ? stagedChangesListBox : unstagedChangesListBox;
+			string shown = (list.SelectedItem as FileState)?.filename;
+			var selected = list.SelectedItems.Cast<FileState>().Select(f => f.filename).ToHashSet();
+			var offset = previewScroll.Offset;
 			var files = Repo.GetFileStates();
-			unstagedChangesListBox.ItemsSource = files.Where(f => f.IsUnstaged()).ToArray();
-			stagedChangesListBox.ItemsSource = files.Where(f => f.IsStaged()).ToArray();
+			restoring = true;
+			try
+			{
+				unstagedChangesListBox.ItemsSource = files.Where(f => f.IsUnstaged()).ToArray();
+				stagedChangesListBox.ItemsSource = files.Where(f => f.IsStaged()).ToArray();
+				// The first item added becomes the one that is previewed.
+				foreach (var file in list.ItemsSource.Cast<FileState>().OrderBy(f => f.filename != shown))
+					if (selected.Contains(file.filename)) list.SelectedItems.Add(file);
+			}
+			finally { restoring = false; }
+
+			if (list.SelectedItem is FileState first)
+				LoadPreview(first, list == stagedChangesListBox, first.filename == shown ? offset : null);
+			else ClearPreview();
 		}
 
 		public void LoadCommitMessage()
@@ -91,7 +110,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 			var button = new Button
 			{
 				Width = 24, Height = 24, Padding = new Thickness(2),
-				Content = new Image { Source = ImagePool.GetImage(file.state), Width = 16, Height = 16 },
+				Content = new Image { Source = ImagePool.GetImage(file.state, staged), Width = 16, Height = 16 },
 				HorizontalContentAlignment = HorizontalAlignment.Center,
 				VerticalContentAlignment = VerticalAlignment.Center
 			};
@@ -144,11 +163,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 			});
 		}
 
-		private void Error(string message)
-		{
-			if (Repo.CanceledCommand != null) return;
-			Dispatcher.UIThread.Post(() => MainWindow.singleton.ShowMessageOverlay("Error", message));
-		}
+		private void Error(string message) => owner.ShowError(message);
 
 		private void ChangeStaging(Func<bool> operation, bool stage)
 		{
@@ -293,6 +308,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 
 		private void ChangesSelectionChanged(object sender, SelectionChangedEventArgs e)
 		{
+			if (restoring) return;
 			var list = (ListBox)sender;
 			var other = list == stagedChangesListBox ? unstagedChangesListBox : stagedChangesListBox;
 			if (list.SelectedItem is not FileState file)
@@ -302,11 +318,18 @@ namespace GitItGUI.UI.Screens.RepoTabs
 			}
 
 			other.SelectedItems.Clear();
-			ClearPreview();
+			LoadPreview(file, list == stagedChangesListBox);
+		}
+
+		// With a scroll position, the same file is being reloaded: replace its content
+		// in one step instead of showing an empty preview in between.
+		private void LoadPreview(FileState file, bool staged, Vector? scroll = null)
+		{
+			if (scroll == null) ClearPreview();
+			else ++previewVersion;
 			previewName.Text = file.filename;
 			compareButton.IsEnabled = true;
 			int version = previewVersion;
-			bool staged = list == stagedChangesListBox;
 			Repo.dispatcher.InvokeAsync(() =>
 			{
 				if (version != previewVersion) return;
@@ -320,9 +343,13 @@ namespace GitItGUI.UI.Screens.RepoTabs
 					Dispatcher.UIThread.Post(() =>
 					{
 						if (version != previewVersion) return;
+						ResetPreview();
 						if (data is string text) ShowDiff(text, file.HasState(FileStates.Conflicted));
 						else if (data is Exception error) AddRun("ERROR: " + error.Message, "DiffRemoved");
 						else AddRun("<<< Invalid Preview Type >>>", null);
+						if (scroll == null) return;
+						previewScroll.UpdateLayout();
+						previewScroll.Offset = scroll.Value;
 					});
 				}
 			});
@@ -333,6 +360,11 @@ namespace GitItGUI.UI.Screens.RepoTabs
 			++previewVersion;
 			previewName.Text = string.Empty;
 			compareButton.IsEnabled = false;
+			ResetPreview();
+		}
+
+		private void ResetPreview()
+		{
 			previewTextBox.ClearSelection();
 			previewTextBox.Inlines.Clear();
 			previewScroll.Offset = default;
@@ -451,6 +483,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 					original?.Dispose();
 					return;
 				}
+				ResetPreview();
 				if (current == null && original == null)
 				{
 					AddRun("Failed to load image preview", "DiffRemoved");

@@ -41,7 +41,7 @@ public partial class MainWindow
 
 	private async Task OpenRepository(string requestedPath, Func<RepoManager, bool> open)
 	{
-		if (opening != null || !screens.IsEnabled) return;
+		if (opening != null || Busy) return;
 		if (requestedPath != null && FindRepository(Path.TrimEndingDirectorySeparator(requestedPath)) is { } existing)
 		{
 			Navigate(existing.Screen);
@@ -69,8 +69,8 @@ public partial class MainWindow
 				if (manager.CanceledCommand != null)
 					ShowMessageOverlay("Operation canceled", $"Stopped git {manager.CanceledCommand}. Files already written may remain on disk.");
 				else
-					ShowMessageOverlay("Unable to open repository", string.IsNullOrEmpty(manager.repository.lastError)
-						? "Check the repository path and Git configuration." : manager.repository.lastError);
+					ShowMessageOverlay("Unable to open repository", string.IsNullOrEmpty(manager.LastError)
+						? "Check the repository path and Git configuration." : manager.LastError);
 				return;
 			}
 			string path = manager.repository.repoPath;
@@ -154,16 +154,20 @@ public partial class MainWindow
 	private void WorkspaceKeyDown(object sender, KeyEventArgs e)
 	{
 		var primary = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
-		if (!screens.IsEnabled || (e.KeyModifiers & primary) == 0) return;
-		if (e.Key == Key.O) OpenClick(sender, e);
-		else if (e.Key == Key.W && ActiveRepository != null) CloseRepository(ActiveRepository);
-		else if (e.Key == Key.Tab && repositories.Count != 0)
+		// Only the exact chord is a shortcut. AltGr arrives as Ctrl+Alt on Windows,
+		// so typing "ó" or "@" on some layouts must not open a dialog or close a tab.
+		bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+		if (Busy || (e.KeyModifiers & ~KeyModifiers.Shift) != primary) return;
+		if (e.Key == Key.Tab && repositories.Count != 0)
 		{
 			int index = repositories.FindIndex(tab => tab.Screen == ActiveRepository);
-			int step = e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? -1 : 1;
+			int step = shift ? -1 : 1;
 			if (index < 0 && step < 0) index = 0;
 			Navigate(repositories[(index + step + repositories.Count) % repositories.Count].Screen);
 		}
+		else if (shift) return;
+		else if (e.Key == Key.O) OpenClick(sender, e);
+		else if (e.Key == Key.W && ActiveRepository != null) CloseRepository(ActiveRepository);
 		else return;
 		e.Handled = true;
 	}

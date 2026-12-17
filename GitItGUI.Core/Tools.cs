@@ -39,15 +39,16 @@ namespace GitItGUI.Core
 			return false;
 		}
 
+		// Previews must not fail, or block an editor, because another program has the file open.
+		internal static FileStream OpenShared(string filename) =>
+			new(filename, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+
+		// Look at the content. Many extensions on the default LFS list (.unity, .asset,
+		// .obj, .svg) are text formats that can be reviewed as a diff.
 		internal static bool IsBinaryFileData(string filename)
 		{
-			string ext = Path.GetExtension(filename);
-			if (AppManager.defaultGitLFS_Exts.Exists(x => x == ext)) return true;
-
-			using (var stream = new FileStream(filename, FileMode.Open, FileAccess.Read, FileShare.None))
-			{
-				return IsBinaryFileData(stream);
-			}
+			using var stream = OpenShared(filename);
+			return IsBinaryFileData(stream);
 		}
 
 		public static bool IsSupportedImageExt(string ext, bool allowUncommon)

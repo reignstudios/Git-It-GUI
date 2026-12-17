@@ -20,7 +20,7 @@ dotnet test GitItGUI.slnx
 dotnet run --project GitItGUI.Smoke -c Release
 ```
 
-The tests use disposable local repositories. No remote account is required. The headless Avalonia smoke test covers repository switching, history, staging, canceling a blocked transfer and tab cleanup.
+The tests use disposable local repositories. No remote account is required. The headless Avalonia smoke test covers repository switching, shortcuts, the remote status, error messages, history, staging, canceling a blocked transfer and tab cleanup.
 
 ## Features
 
@@ -28,6 +28,8 @@ The tests use disposable local repositories. No remote account is required. The 
 - The window starts centered, or maximized if it was maximized on exit.
 - Open several repositories with **+ Open**. Each tab keeps its own commit draft, selection, history, terminal, Git worker and filesystem watcher. **Home** leaves tabs open. Use Ctrl+O to open, Ctrl+Tab to cycle and Ctrl+W to close (Command on macOS).
 - Browse the built-in **History** graph across all refs or the current branch. Select a commit to inspect its files and patch, search loaded commits, or load older history. Right-click a changed file → **History** to follow its committed path across renames.
+- The header shows local changes and how many commits the branch is ahead of or behind its upstream. Each full refresh also asks the server for the branch tip in the background, without fetching, and adds **Remote has new commits** when someone else has pushed.
+- Pull and sync always merge, whatever `pull.rebase` is set to. Opening a repository downloads submodules that are missing and leaves existing submodule checkouts as they are.
 - Manage branches, fetch, commit and sync. While a transfer runs, **Cancel** stops the active Git process and its children. It does not undo completed changes; interrupted clones may leave files on disk. Check local and remote state before retrying a push or pull.
 - Preview colorized text diffs and compare images. Single-page PDF previews also require [Ghostscript](https://www.ghostscript.com/download/gsdnld.html).
 - Select **Compare side by side** to compare HEAD → index for staged changes or index → working tree for unstaged changes. Use F7 and Shift+F7 to navigate changes.

@@ -95,7 +95,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 				MainWindow.singleton.ShowProcessingOverlay();
 				owner.repoManager.dispatcher.InvokeAsync(delegate()
 				{
-					if (!owner.repoManager.RenameActiveBranch(name)) MainWindow.singleton.ShowMessageOverlay("Error", "Failed to rename branch");
+					if (!owner.repoManager.RenameActiveBranch(name)) owner.ShowError("Failed to rename branch");
 					MainWindow.singleton.HideProcessingOverlay();
 				});
 			});
@@ -110,7 +110,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 				owner.repoManager.dispatcher.InvokeAsync(delegate()
 				{
 					if (!owner.repoManager.CheckoutNewBranch(name, remoteName) && owner.repoManager.CanceledCommand == null)
-						MainWindow.singleton.ShowMessageOverlay("Error", "Failed to create new branch");
+						owner.ShowError("Failed to create new branch");
 					MainWindow.singleton.HideProcessingOverlay();
 				});
 			});
@@ -137,7 +137,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 				MainWindow.singleton.ShowProcessingOverlay();
 				owner.repoManager.dispatcher.InvokeAsync(delegate()
 				{
-					if (!owner.repoManager.CopyTracking(branch)) MainWindow.singleton.ShowMessageOverlay("Error", "Failed to copy tracking");
+					if (!owner.repoManager.CopyTracking(branch)) owner.ShowError("Failed to copy tracking");
 					MainWindow.singleton.HideProcessingOverlay();
 				});
 			});
@@ -151,7 +151,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 				MainWindow.singleton.ShowProcessingOverlay();
 				owner.repoManager.dispatcher.InvokeAsync(delegate()
 				{
-					if (!owner.repoManager.RemoveTracking()) MainWindow.singleton.ShowMessageOverlay("Error", "Failed to remove tracking");
+					if (!owner.repoManager.RemoveTracking()) owner.ShowError("Failed to remove tracking");
 					MainWindow.singleton.HideProcessingOverlay();
 				});
 			});
@@ -163,7 +163,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 			MainWindow.singleton.ShowProcessingOverlay();
 			owner.repoManager.dispatcher.InvokeAsync(delegate()
 			{
-				if (!owner.repoManager.Checkout(branch)) MainWindow.singleton.ShowMessageOverlay("Error", "Failed to switch branch");
+				if (!owner.repoManager.Checkout(branch)) owner.ShowError("Failed to switch branch");
 				MainWindow.singleton.HideProcessingOverlay();
 			});
 		}
@@ -179,7 +179,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 				{
 					var mergeResult = owner.repoManager.MergeBranchIntoActive(branch);
 					if (mergeResult == MergeResults.Conflicts) Dispatcher.UIThread.Post(() => owner.Changes.HandleConflics());
-					else if (mergeResult == MergeResults.Error) MainWindow.singleton.ShowMessageOverlay("Error", "Failed to merge branches");
+					else if (mergeResult == MergeResults.Error) owner.ShowError("Failed to merge branches");
 
 					MainWindow.singleton.HideProcessingOverlay();
 				});
@@ -195,7 +195,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 				MainWindow.singleton.ShowProcessingOverlay();
 				owner.repoManager.dispatcher.InvokeAsync(delegate()
 				{
-					if (!owner.repoManager.RenameNonActiveBranch(branch, name)) MainWindow.singleton.ShowMessageOverlay("Error", "Failed to rename branch");
+					if (!owner.repoManager.RenameNonActiveBranch(branch, name)) owner.ShowError("Failed to rename branch");
 					MainWindow.singleton.HideProcessingOverlay();
 				});
 			});
@@ -216,7 +216,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 				MainWindow.singleton.ShowProcessingOverlay();
 				owner.repoManager.dispatcher.InvokeAsync(delegate()
 				{
-					if (!owner.repoManager.DeleteNonActiveBranch(branch)) MainWindow.singleton.ShowMessageOverlay("Error", "Failed to delete branch");
+					if (!owner.repoManager.DeleteNonActiveBranch(branch)) owner.ShowError("Failed to delete branch");
 					MainWindow.singleton.HideProcessingOverlay();
 				});
 			});
@@ -231,7 +231,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 				owner.repoManager.dispatcher.InvokeAsync(delegate()
 				{
 					if (!owner.repoManager.PruneRemoteBranches() && owner.repoManager.CanceledCommand == null)
-						MainWindow.singleton.ShowMessageOverlay("Error", "Failed to prune remote branches");
+						owner.ShowError("Failed to prune remote branches");
 					MainWindow.singleton.HideProcessingOverlay();
 				});
 			});
@@ -244,8 +244,7 @@ namespace GitItGUI.UI.Screens.RepoTabs
 			manager.dispatcher.InvokeAsync(() =>
 			{
 				if (manager.Fetch()) manager.Refresh();
-				else if (manager.CanceledCommand == null)
-					MainWindow.singleton.ShowMessageOverlay("Fetch failed", manager.repository.lastError);
+				else owner.ShowError("Failed to fetch");
 				MainWindow.singleton.HideProcessingOverlay();
 			});
 		}

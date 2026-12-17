@@ -73,7 +73,7 @@ namespace GitItGUI.Core
 			}
 			catch (Exception e)
 			{
-				DebugLog.LogError("ChangesManager.Refresh Failed: " + e.Message);
+				LogError("ChangesManager.Refresh Failed: " + e.Message);
 				return false;
 			}
 		}
@@ -91,7 +91,7 @@ namespace GitItGUI.Core
 				stream.SetLength(0);
 				if (!repository.lfs.SmudgeFile(ptr, stream))
 				{
-					DebugLog.LogError("Failed to smudge file: " + filename);
+					LogError("Failed to smudge file: " + filename);
 					return false;
 				}
 			}
@@ -156,11 +156,12 @@ namespace GitItGUI.Core
 					bool added = staged ? fileState.HasState(FileStates.NewInIndex) : fileState.isUntracked;
 					if (!exists && !deleted && !staged) return "<< File Doesn't Exist >>";
 
-					// check if binary file
-					if (!deleted && (exists ? Tools.IsBinaryFileData(fullPath) : Tools.IsSupportedImageFile(fullPath, allowUncommonImageTypes)))
+					// check if image or other binary file
+					bool isImage = Tools.IsSupportedImageFile(fullPath, allowUncommonImageTypes);
+					if (!deleted && (isImage || (exists && Tools.IsBinaryFileData(fullPath))))
 					{
 						// validate is supported image
-						if (!Tools.IsSupportedImageFile(fullPath, allowUncommonImageTypes)) return "<< Binary File >>";
+						if (!isImage) return "<< Binary File >>";
 
 						// load new/ours image data
 						image = new PreviewImageData();
@@ -192,7 +193,7 @@ namespace GitItGUI.Core
 						}
 						else
 						{
-							image.newImage = File.OpenRead(fullPath);
+							image.newImage = Tools.OpenShared(fullPath);
 						}
 
 						// load old/theirs image data
@@ -246,18 +247,19 @@ namespace GitItGUI.Core
 					// return text
 					else if (!fileState.HasState(FileStates.Unreadable))
 					{
-						return File.ReadAllText(fullPath);
+						using var reader = new StreamReader(Tools.OpenShared(fullPath));
+						return reader.ReadToEnd();
 					}
 					else
 					{
-						DebugLog.LogError("Unsuported FileStatus: " + fileState.filename);
+						LogError("Unsuported FileStatus: " + fileState.filename);
 						return null;
 					}
 				}
 				catch (Exception e)
 				{
 					pauseGitCommanderStdWrites = false;
-					DebugLog.LogError("Failed to refresh quick view: " + e.Message);
+					LogError("Failed to refresh quick view: " + e.Message);
 					if (image != null) image.Dispose();
 					return e;
 				}
@@ -277,7 +279,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Failed to delete item: " + e.Message);
+					LogError("Failed to delete item: " + e.Message);
 					success = false;
 				}
 
@@ -307,7 +309,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Failed to delete item: " + e.Message);
+					LogError("Failed to delete item: " + e.Message);
 					success = false;
 				}
 
@@ -332,7 +334,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Failed to delete item: " + e.Message);
+					LogError("Failed to delete item: " + e.Message);
 					success = false;
 				}
 
@@ -352,7 +354,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Failed to stage item: " + e.Message);
+					LogError("Failed to stage item: " + e.Message);
 					success = false;
 				}
 
@@ -375,7 +377,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Failed to stage items: " + e.Message);
+					LogError("Failed to stage items: " + e.Message);
 					success = false;
 				}
 
@@ -395,7 +397,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Failed to stage item: " + e.Message);
+					LogError("Failed to stage item: " + e.Message);
 					success = false;
 				}
 
@@ -415,7 +417,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Failed to unstage item: " + e.Message);
+					LogError("Failed to unstage item: " + e.Message);
 					success = false;
 				}
 
@@ -438,7 +440,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Failed to unstage items: " + e.Message);
+					LogError("Failed to unstage items: " + e.Message);
 					success = false;
 				}
 
@@ -458,7 +460,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Failed to unstage item: " + e.Message);
+					LogError("Failed to unstage item: " + e.Message);
 					success = false;
 				}
 
@@ -478,7 +480,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Failed to reset: " + e.Message);
+					LogError("Failed to reset: " + e.Message);
 					success = false;
 				}
 
@@ -493,7 +495,7 @@ namespace GitItGUI.Core
 			{
 				if (!fileState.HasState(FileStates.ModifiedInWorkdir | FileStates.DeletedFromWorkdir | FileStates.TypeChangeInWorkdir))
 				{
-					DebugLog.LogError("This file is not modified or deleted: " + fileState.filename);
+					LogError("This file is not modified or deleted: " + fileState.filename);
 					return false;
 				}
 
@@ -504,7 +506,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Failed to reset file: " + e.Message);
+					LogError("Failed to reset file: " + e.Message);
 					success = false;
 				}
 
@@ -533,7 +535,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Failed to reset file: " + e.Message);
+					LogError("Failed to reset file: " + e.Message);
 					success = false;
 				}
 
@@ -553,7 +555,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Failed to commit: " + e.Message);
+					LogError("Failed to commit: " + e.Message);
 					success = false;
 				}
 
@@ -578,7 +580,7 @@ namespace GitItGUI.Core
 					}
 					else
 					{
-						DebugLog.LogError("Cannot fetch local only branch");
+						LogError("Cannot fetch local only branch");
 						return false;
 					}
 
@@ -586,7 +588,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Fetch error: " + e.Message);
+					LogError("Fetch error: " + e.Message);
 					return false;
 				}
 			}
@@ -608,7 +610,7 @@ namespace GitItGUI.Core
 					}
 					else
 					{
-						DebugLog.LogError("Cannot fetch local only branch");
+						LogError("Cannot fetch local only branch");
 						return false;
 					}
 
@@ -616,7 +618,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Fetch error: " + e.Message);
+					LogError("Fetch error: " + e.Message);
 					return false;
 				}
 			}
@@ -638,15 +640,17 @@ namespace GitItGUI.Core
 				
 					// pull changes
 					result = repository.Pull() ? SyncMergeResults.Succeeded : SyncMergeResults.Error;
+					// Checking for conflicts runs another command and replaces the error text.
+					string error = repository.lastError;
 					result = ConflictsExist() ? SyncMergeResults.Conflicts : result;
 				
 					if (result == SyncMergeResults.Conflicts) DebugLog.LogWarning("Merge failed, conflicts exist (please resolve)");
 					else if (result == SyncMergeResults.Succeeded) DebugLog.Log("Pull Succeeded!");
-					else DebugLog.Log("Pull Error!");
+					else LogError("Failed to pull: " + error, error);
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Failed to pull: " + e.Message);
+					LogError("Failed to pull: " + e.Message);
 					result = SyncMergeResults.Error;
 				}
 			
@@ -673,7 +677,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Failed to push: " + e.Message);
+					LogError("Failed to push: " + e.Message);
 					success = false;
 				}
 			
@@ -692,7 +696,7 @@ namespace GitItGUI.Core
 				if (result == SyncMergeResults.Succeeded) pushPass = Push();
 				isSyncMode = false;
 			
-				if (result != SyncMergeResults.Succeeded || !pushPass) DebugLog.LogError("Failed to Sync changes");
+				if (result != SyncMergeResults.Succeeded || !pushPass) LogError("Failed to Sync changes");
 				else DebugLog.Log("Sync succeeded!");
 			
 				Refresh();
@@ -712,7 +716,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Failed to get file conflicts: " + e.Message);
+					LogError("Failed to get file conflicts: " + e.Message);
 					return false;
 				}
 			}
@@ -733,7 +737,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Failed to check for pending merge commit: " + e.Message);
+					LogError("Failed to check for pending merge commit: " + e.Message);
 					return false;
 				}
 			}
@@ -755,7 +759,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Failed to save commit msg history: " + e.Message);
+					LogError("Failed to save commit msg history: " + e.Message);
 					return false;
 				}
 			}
@@ -779,7 +783,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Failed to load commit message: " + e.Message);
+					LogError("Failed to load commit message: " + e.Message);
 					message = null;
 					return false;
 				}

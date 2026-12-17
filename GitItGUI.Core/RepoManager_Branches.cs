@@ -34,7 +34,7 @@ namespace GitItGUI.Core
 			}
 			catch (Exception e)
 			{
-				DebugLog.LogError("BranchManager.Refresh Failed: " + e.Message);
+				LogError("BranchManager.Refresh Failed: " + e.Message);
 				return false;
 			}
 
@@ -75,7 +75,8 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("BranchManager.Merge Failed: " + e.Message);
+					// Checking for conflicts replaced Git's own error text.
+					LogError("BranchManager.Merge Failed: " + e.Message, e.Message);
 					mergeResult = MergeResults.Error;
 				}
 			
@@ -100,13 +101,13 @@ namespace GitItGUI.Core
 					}
 					else
 					{
-						DebugLog.LogError("Already on branch: " + name);
+						LogError("Already on branch: " + name);
 						success = false;
 					}
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("BranchManager.Checkout Failed: " + e.Message);
+					LogError("BranchManager.Checkout Failed: " + e.Message);
 					success = false;
 				}
 			
@@ -131,7 +132,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Add new Branch Error: " + e.Message);
+					LogError("Add new Branch Error: " + e.Message);
 					success = false;
 				}
 			
@@ -151,7 +152,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Delete new Branch Error: " + e.Message);
+					LogError("Delete new Branch Error: " + e.Message);
 					success = false;
 				}
 
@@ -171,7 +172,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Rename active Branch Error: " + e.Message);
+					LogError("Rename active Branch Error: " + e.Message);
 					success = false;
 				}
 
@@ -191,7 +192,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Rename non-active Branch Error: " + e.Message);
+					LogError("Rename non-active Branch Error: " + e.Message);
 					success = false;
 				}
 
@@ -211,7 +212,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Add/Update tracking Branch Error: " + e.Message);
+					LogError("Add/Update tracking Branch Error: " + e.Message);
 					success = false;
 				}
 
@@ -234,7 +235,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Remove Branch Error: " + e.Message);
+					LogError("Remove Branch Error: " + e.Message);
 					success = false;
 				}
 
@@ -254,7 +255,7 @@ namespace GitItGUI.Core
 				}
 				catch (Exception e)
 				{
-					DebugLog.LogError("Failed to prune branches: " + e.Message);
+					LogError("Failed to prune branches: " + e.Message);
 					success = false;
 				}
 

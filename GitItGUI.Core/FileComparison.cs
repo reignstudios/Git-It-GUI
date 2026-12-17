@@ -57,7 +57,7 @@ public sealed record FileComparison(string LeftTitle, string LeftText, string Ri
 			if (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
 				throw new NotSupportedException("Text editing through a symbolic link is not supported.");
 		}
-		using var stream = File.OpenRead(path);
+		using var stream = Tools.OpenShared(path);
 		if (stream.Length > MaxBytes) throw new NotSupportedException($"Text view is limited to {MaxBytes / 1024} KiB per file.");
 		byte[] bytes = new byte[stream.Length];
 		stream.ReadExactly(bytes);

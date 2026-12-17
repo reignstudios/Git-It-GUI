@@ -53,14 +53,11 @@ namespace GitItGUI.UI.Screens.RepoTabs
 			repoManager.dispatcher.InvokeAsync(() =>
 			{
 				bool succeeded = repoManager.UpdateSignature(name, email, location);
+				if (!succeeded) owner.ShowError("Failed to update signature");
 				Dispatcher.UIThread.Post(() =>
 				{
 					MainWindow.singleton.HideProcessingOverlay();
-					if (!succeeded)
-					{
-						signatureActions.IsVisible = true;
-						MainWindow.singleton.ShowMessageOverlay("Error", "Failed to update signature");
-					}
+					if (!succeeded) signatureActions.IsVisible = true;
 				});
 			});
 		}

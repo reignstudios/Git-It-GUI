@@ -63,6 +63,17 @@ namespace GitItGUI.UI.Screens
 			historyTab.Init(this);
 		}
 
+		/// <summary>
+		/// Shows why an operation failed, in Git's words when it gave a reason. Call on
+		/// the repository worker right after the failure; a canceled command has its own message.
+		/// </summary>
+		internal void ShowError(string message, string title = "Error")
+		{
+			if (repoManager.CanceledCommand != null) return;
+			string reason = repoManager.LastError;
+			MainWindow.singleton.ShowMessageOverlay(title, string.IsNullOrWhiteSpace(reason) ? message : $"{message}\n\n{reason}");
+		}
+
 		public void Opened()
 		{
 			opened = true;
@@ -134,7 +145,7 @@ namespace GitItGUI.UI.Screens
 							{
 								if (!repoManager.AddFirstAutoCommit())
 								{
-									MainWindow.singleton.ShowMessageOverlay("Error", "Failed to auto generate a 'first commit'");
+									ShowError("Failed to auto generate a 'first commit'");
 									Dispatcher.UIThread.Post(() => MainWindow.singleton.CloseRepository(this));
 								}
 
@@ -184,7 +195,7 @@ namespace GitItGUI.UI.Screens
 			{
 				if (!(quick ? repoManager.QuickRefresh() : repoManager.Refresh()))
 				{
-					MainWindow.singleton.ShowMessageOverlay("Error", "Failed to refresh repository");
+					ShowError("Failed to refresh repository");
 					Dispatcher.UIThread.Post(() => MainWindow.singleton.CloseRepository(this));
 				}
 				MainWindow.singleton.HideProcessingOverlay();
