@@ -11,6 +11,13 @@ public partial class App : Application
 	[STAThread]
 	public static int Main(string[] args)
 	{
+		// Let packaging verify the native launcher and managed runtime without opening a window.
+		if (args is ["--version"])
+		{
+			Console.WriteLine(VersionInfo.version);
+			return 0;
+		}
+
 		AppDomain.CurrentDomain.UnhandledException += (_, e) => DebugLog.LogError(e.ExceptionObject);
 		return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
 	}

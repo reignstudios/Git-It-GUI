@@ -12,4 +12,14 @@
     <PackageReference Include="Magick.NET-Q16-AnyCPU" Version="15.1.2" />
     <ProjectReference Include="..\GitItGUI.Core\GitItGUI.Core.csproj" />
   </ItemGroup>
+  <!-- Only the .app packager separates the launcher from its managed entry point.
+       Generate the signed launcher from the SDK template, not by patching a signed binary. -->
+  <Target Name="CreateMacBundleLauncher" AfterTargets="Publish"
+          Condition="$(RuntimeIdentifier.StartsWith('osx-')) and '$(MacBundleAppBinary)' != ''">
+    <CreateAppHost AppHostSourcePath="$(AppHostSourcePath)"
+                   AppHostDestinationPath="$(PublishDir)$(AssemblyName)"
+                   AppBinaryName="$(MacBundleAppBinary)"
+                   IntermediateAssembly="@(IntermediateAssembly->'%(FullPath)')"
+                   EnableMacOSCodeSign="true" />
+  </Target>
 </Project>

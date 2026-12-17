@@ -18,6 +18,9 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parents[1]
 APP = "GitItGUI.UI"
 ICON = ROOT / APP / "Images" / "AppIcon.png"
+MAC_CONTENTS = Path("Git-It-GUI.app/Contents")
+MAC_RUNTIME = "Resources/dotnet"
+MAC_ENTRY = f"../{MAC_RUNTIME}/{APP}.dll"
 TARGETS = {
     "win-x64": "winX-x64.zip",
     "win-arm64": "winX-arm64.zip",
@@ -28,10 +31,14 @@ TARGETS = {
 }
 
 
-def mac_bundle(app, version):
-    contents = app / "Contents"
+def mac_bundle(contents, version):
+    # codesign treats every file in MacOS as nested code. Keep only the Mach-O
+    # launcher there. .NET locates the self-contained runtime beside its entry DLL.
+    binaries = contents / MAC_RUNTIME
+    launcher = contents / "MacOS" / APP
+    launcher.parent.mkdir()
+    (binaries / APP).rename(launcher)
     resources = contents / "Resources"
-    resources.mkdir()
     # An ICNS entry can contain the original PNG, including on non-Mac hosts.
     png = ICON.read_bytes()
     width, height = struct.unpack_from(">II", png, 16)
@@ -55,11 +62,12 @@ def mac_bundle(app, version):
     # The SDK signs the apphost when cross-publishing. Only macOS can sign
     # and verify the complete bundle. No Developer ID or notarization needed here.
     if sys.platform == "darwin":
-        binaries = contents / "MacOS"
+        app = contents.parent
         for path in [*binaries.rglob("*.dylib"), binaries / "createdump", app]:
             if path.exists():
                 subprocess.run(["codesign", "--force", "--sign", "-", path], check=True)
         subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
+    return launcher
 
 
 def write_zip(payload, archive, launch):
@@ -92,13 +100,21 @@ def verify(archive, rid, version, launch):
         host = package.getinfo(launch)
         if not host.file_size or host.create_system != 3 or not (host.external_attr >> 16) & 0o111:
             raise ValueError(f"Not executable: {launch}")
-        prefix = launch.removesuffix(Path(launch).name)
+        prefix = ""
+        if rid.startswith("osx-"):
+            executable_dir = (MAC_CONTENTS / "MacOS").as_posix() + "/"
+            if [name for name in package.namelist() if name.startswith(executable_dir)] != [launch]:
+                raise ValueError("Only the native launcher belongs in Contents/MacOS")
+            if MAC_ENTRY.encode() + b"\0" not in package.read(host):
+                raise ValueError(f"Launcher is not bound to {MAC_ENTRY}")
+            prefix = (MAC_CONTENTS / MAC_RUNTIME).as_posix() + "/"
         deps = json.loads(package.read(prefix + APP + ".deps.json"))
         target = deps["runtimeTarget"]["name"]
         if not target.endswith("/" + rid) or f"{APP}/{version}" not in deps["targets"][target]:
             raise ValueError(f"Expected {rid} version {version}, got {target}")
         runtime = {"win": "{}.dll", "linux": "lib{}.so", "osx": "lib{}.dylib"}[rid.split("-")[0]]
-        for name in [APP + ".dll", runtime.format("coreclr"), runtime.format("clrjit")]:
+        for name in [APP + ".dll", APP + ".runtimeconfig.json", runtime.format("hostfxr"),
+                     runtime.format("hostpolicy"), runtime.format("coreclr"), runtime.format("clrjit")]:
             if package.getinfo(prefix + name).file_size == 0:
                 raise ValueError(f"Empty runtime file: {name}")
 
@@ -106,23 +122,25 @@ def verify(archive, rid, version, launch):
 def publish(rid, version, output):
     with TemporaryDirectory(dir=output) as tmp:
         payload = Path(tmp) / "payload"
-        app = payload / "Git-It-GUI.app"
-        binaries = app / "Contents" / "MacOS" if rid.startswith("osx-") else payload
+        mac = rid.startswith("osx-")
+        contents = payload / MAC_CONTENTS
+        binaries = contents / MAC_RUNTIME if mac else payload
+        options = [f"-p:MacBundleAppBinary={MAC_ENTRY}"] if mac else []
         subprocess.run([
             "dotnet", "publish", APP, "-c", "Release", "-r", rid, "-o", binaries,
             "--self-contained", "true", f"-p:Version={version}", "-p:PublishAot=false",
             "-p:PublishReadyToRun=false", "-p:PublishSingleFile=false", "-p:PublishTrimmed=false",
-            "-p:DebugType=None", "-p:DebugSymbols=false",
+            "-p:DebugType=None", "-p:DebugSymbols=false", *options,
         ], cwd=ROOT, check=True)
         # Some native dependencies include their own symbols even with DebugType=None.
         for symbols in binaries.rglob("*.pdb"):
             symbols.unlink()
-        if rid.startswith("osx-"):
-            mac_bundle(app, version)
+        host = binaries / (APP + ".exe" if rid.startswith("win-") else APP)
+        if mac:
+            host = mac_bundle(contents, version)
         elif rid.startswith("linux-"):
             shutil.copyfile(ICON, binaries / (APP + ".png"))
 
-        host = binaries / (APP + ".exe" if rid.startswith("win-") else APP)
         launch = host.relative_to(payload).as_posix()
         archive = Path(tmp) / TARGETS[rid]
         write_zip(payload, archive, launch)

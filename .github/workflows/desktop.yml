@@ -69,6 +69,19 @@ jobs:
       - name: Build and verify portable SimpleAppHub ZIP
         shell: bash
         run: python packaging/publish.py "$RID" --version "$APP_VERSION"
+      - name: Verify and run the extracted Mac app
+        if: runner.os == 'macOS'
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          dest=$(mktemp -d)
+          ditto -x -k "artifacts/$APP_VERSION/macosX-${RID#osx-}.zip" "$dest"
+          app="$dest/Git-It-GUI.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          version=$("$app/Contents/MacOS/GitItGUI.UI" --version)
+          echo "Packaged app version: $version"
+          test "$version" = "$APP_VERSION"
       - uses: actions/upload-artifact@v6
         if: github.event_name != 'pull_request'
         with:
