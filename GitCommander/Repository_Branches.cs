@@ -9,6 +9,8 @@ namespace GitCommander
 		public string name {get; internal set;}
 		public string fullname {get; internal set;}
 		public RemoteState remoteState {get; internal set;}
+		/// <summary>Commit of the local ref, or null when it does not exist (e.g. a pruned upstream).</summary>
+		public string objectId {get; internal set;}
 	}
 
 	public class BranchState
@@ -161,21 +163,25 @@ namespace GitCommander
 				if (!GetRemoteStates(out remoteStates)) return false;
 				// Ref names cannot contain NUL or newlines. Never parse commit subjects or
 				// localized tracking annotations, and do not let Git abbreviate ambiguous refs.
-				const string format = "%(refname)%00%(HEAD)%00%(symref)%00%(upstream)%00%(upstream:remotename)%00%(upstream:remoteref)";
+				const string format = "%(refname)%00%(HEAD)%00%(symref)%00%(upstream)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(objectname)";
 				if (!Git("for-each-ref", "--format=" + format, "refs/heads", "refs/remotes")) return false;
 
 				var states = new List<BranchState>();
+				var commits = new Dictionary<string, string>(StringComparer.Ordinal);
+				var upstreams = new List<(BranchInfo Info, string Reference)>();
 				foreach (string line in lastResult.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
 				{
 					var fields = line.Split('\0');
-					if (fields.Length != 6)
+					if (fields.Length != 7)
 					{
 						lastError = "Unexpected Git branch metadata.";
 						return false;
 					}
 
+					commits[fields[0]] = fields[6];
 					var info = ParseBranchRef(fields[0], remoteStates);
 					var tracking = GetUpstream(fields[3], fields[4], fields[5], remoteStates);
+					if (tracking != null) upstreams.Add((tracking, fields[3]));
 					states.Add(new BranchState
 					{
 						name = info.name,
@@ -189,6 +195,8 @@ namespace GitCommander
 						tracking = tracking
 					});
 				}
+				foreach (var (info, reference) in upstreams)
+					info.objectId = commits.GetValueOrDefault(reference);
 
 				// Neither a detached HEAD nor an unborn branch has a matching local ref.
 				if (!states.Any(x => x.isActive))
@@ -272,26 +280,6 @@ namespace GitCommander
 			lock (this)
 			{
 				return Git("merge", "--", branch);
-			}
-		}
-
-		public bool IsUpToDateWithRemote(string remote, string branch, out bool yes)
-		{
-			lock (this)
-			{
-				yes = false;
-				// HEAD may have a different name from its upstream. Compare the actual
-				// tips, not a possibly stale remote-tracking ref or fetch diagnostics.
-				if (!Git("rev-parse", "--verify", "HEAD")) return false;
-				string head = lastResult;
-				string reference = LocalRefPrefix + branch;
-				if (!Git("ls-remote", "--heads", "--", remote, reference)) return false;
-
-				// ls-remote patterns can match suffixes. A missing exact ref is a
-				// successful lookup of a gone branch, not a connection failure.
-				yes = lastResult.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
-					.Contains(head + "\t" + reference);
-				return true;
 			}
 		}
 	}

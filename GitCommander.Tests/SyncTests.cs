@@ -1,3 +1,6 @@
+using GitItGUI.Core;
+using System.Net;
+using System.Net.Sockets;
 using Xunit;
 
 namespace GitCommander.Tests;
@@ -66,6 +69,109 @@ public class SyncTests
 			Assert.False(File.Exists(Path.Combine(repo.gitDirectory, "MERGE_HEAD")));
 			Assert.Equal(source.Git("rev-parse", "HEAD"), local.Git("rev-parse", "HEAD^2"));
 		}
+	}
+
+	[Fact]
+	public void StatusCountsCommitsAgainstTheTrackingRefWithoutContactingTheRemote()
+	{
+		var (source, local) = Diverged(null, null);
+		using (source)
+		using (local)
+		{
+			var repo = local.Open();
+			Assert.True(repo.GetFileStates(out var files, out var head, false), repo.lastError);
+			Assert.Empty(files);
+			Assert.Equal(new HeadStatus(local.Git("rev-parse", "HEAD"), "main", "origin/main", 1, 0), head);
+
+			local.Git("fetch", "origin");
+			Assert.True(repo.GetFileStates(out _, out head, false), repo.lastError);
+			Assert.Equal((1, 1), (head.Ahead, head.Behind));
+
+			local.Git("checkout", "--detach");
+			Assert.True(repo.GetFileStates(out _, out head, false), repo.lastError);
+			Assert.Equal(new HeadStatus(local.Git("rev-parse", "HEAD"), null, null, null, null), head);
+		}
+
+		using var empty = new TestRepo();
+		Assert.True(empty.Open().GetFileStates(out _, out var unborn, false));
+		Assert.Equal(new HeadStatus(null, "main", null, null, null), unborn);
+	}
+
+	private static string Snapshot(string directory) => string.Join('\n',
+		new DirectoryInfo(directory).EnumerateFiles("*", SearchOption.AllDirectories).OrderBy(file => file.FullName, StringComparer.Ordinal)
+			.Select(file => $"{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}"));
+
+	[Fact]
+	public void RemoteProbeNeitherWritesToTheRepositoryNorWaitsForItsLocks()
+	{
+		var (source, local) = Diverged(null, null);
+		using (source)
+		using (local)
+		{
+			// Another Git command is in the middle of writing the index.
+			string gitDirectory = Path.Combine(local.Path, ".git");
+			File.WriteAllText(Path.Combine(gitDirectory, "index.lock"), "");
+			string before = Snapshot(gitDirectory);
+			Assert.Equal(source.Git("rev-parse", "HEAD"), RemoteProbe.ReadTip(local.Path, "origin", "main"));
+			Assert.Empty(RemoteProbe.ReadTip(local.Path, "origin", "no/such/branch"));
+			Assert.Equal(before, Snapshot(gitDirectory));
+			Assert.NotEqual(source.Git("rev-parse", "HEAD"), local.Git("rev-parse", "origin/main"));
+		}
+	}
+
+	[Fact]
+	public async Task RemoteProbeStopsItsOwnProcessWhenCanceled()
+	{
+		using var test = new TestRepo();
+		using var server = new TcpListener(IPAddress.Loopback, 0);
+		server.Start();
+		using var cancel = new CancellationTokenSource();
+		var timeout = TimeSpan.FromSeconds(15);
+		var probe = Task.Run(() => RemoteProbe.ReadTip(test.Path, $"git://{server.LocalEndpoint}/test", "main", cancel.Token));
+		try
+		{
+			// The local test server accepts Git's connection but sends no response.
+			using var client = await server.AcceptTcpClientAsync().WaitAsync(timeout);
+			cancel.Cancel();
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => probe.WaitAsync(timeout));
+		}
+		finally
+		{
+			cancel.Cancel();
+			server.Stop();
+		}
+	}
+
+	[Theory]
+	[InlineData(false, 0, 0, RemoteCheck.Current, "Up to date", true)]
+	[InlineData(false, 0, 0, RemoteCheck.Checking, "Checking remote…", false)]
+	[InlineData(false, 2, 1, RemoteCheck.Current, "2 ahead, 1 behind", false)]
+	[InlineData(true, 0, 0, RemoteCheck.Current, "Local changes", false)]
+	[InlineData(true, 0, 3, RemoteCheck.Changed, "Local changes · 3 behind · Remote has new commits", false)]
+	[InlineData(false, 0, 0, RemoteCheck.Missing, "Remote branch not found", false)]
+	[InlineData(false, 1, 0, RemoteCheck.Unavailable, "1 ahead · Remote unavailable", false)]
+	public void HeaderDescribesLocalCountsAndTheLastRemoteAnswer(bool changes, int ahead, int behind, RemoteCheck remote,
+		string expected, bool synced)
+	{
+		var branch = new BranchState { name = "main", isActive = true, isTracking = true };
+		var head = new HeadStatus("abc", "main", "origin/main", ahead, behind);
+		Assert.Equal(expected, SyncStatus.Describe(changes, branch, head, remote, out bool actual));
+		Assert.Equal(synced, actual);
+	}
+
+	[Fact]
+	public void BranchesWithoutAnUpstreamHaveNothingToPushOrPull()
+	{
+		var head = new HeadStatus("abc", "main", null, null, null);
+		Assert.Equal("No upstream branch", SyncStatus.Describe(false, new BranchState { name = "main" }, head, RemoteCheck.None, out bool synced));
+		Assert.True(synced);
+		Assert.Equal("Local changes · Detached HEAD",
+			SyncStatus.Describe(true, new BranchState { isHeadDetached = true }, head, RemoteCheck.None, out synced));
+		Assert.False(synced);
+		// A local upstream has counts but no server to ask.
+		var local = new BranchState { name = "topic", isTracking = true };
+		Assert.Equal("Up to date", SyncStatus.Describe(false, local, head with { Ahead = 0, Behind = 0 }, RemoteCheck.None, out synced));
+		Assert.True(synced);
 	}
 
 	[Fact]

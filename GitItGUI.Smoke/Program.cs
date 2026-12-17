@@ -27,6 +27,10 @@ foreach (var repo in new[] { first, second })
 	repo.Git("commit", "-m", "initial");
 }
 File.WriteAllText(Path.Combine(first.Path, "notes.txt"), "first\nsecond\nthree\n");
+using var hub = new TestRepo();
+hub.Git("symbolic-ref", "HEAD", "refs/heads/idle");
+second.Git("remote", "add", "origin", hub.Path);
+second.Git("push", "-u", "origin", "main");
 AppBuilder.Configure<App>().UseHeadless(new AvaloniaHeadlessPlatformOptions()).SetupWithoutStarting();
 var window = new MainWindow();
 window.Show();
@@ -66,6 +70,22 @@ var other = Open(second);
 var bar = window.FindControl<StackPanel>("repositoryTabs");
 if (other == original || bar.Children.Count != 2) throw new Exception("Expected two sessions");
 other.FindControl<ChangesTab>("changesTab").FindControl<TextBox>("commitMessageTextBox").Text = "second draft";
+
+// The server is asked in the background on every full refresh. A change made
+// outside the app (here a pull) is noticed by the quick refresh as well.
+var sync = other.FindControl<TextBlock>("syncStatus");
+var dot = other.FindControl<Avalonia.Controls.Shapes.Ellipse>("statusDot");
+Wait(() => sync.Text == "Up to date" && dot.Classes.Contains("synced"));
+hub.Git("checkout", "main");
+hub.Git("commit", "--allow-empty", "-m", "pushed by someone else");
+other.Refresh();
+Wait(() => sync.Text == "Remote has new commits" && !dot.Classes.Contains("synced"));
+second.Git("pull");
+other.QuickRefresh();
+Wait(() => sync.Text == "Up to date" && other.IsEffectivelyEnabled);
+if (other.repoManager.head.Commit != hub.Git("rev-parse", "HEAD")) throw new Exception("Expected the pulled commit");
+if (original.FindControl<TextBlock>("syncStatus").Text != "Local changes · No upstream branch")
+	throw new Exception("Unexpected status for a repository without a remote");
 if (Open(first) != original || draft.Text != "first draft" || bar.Children.Count != 2)
 	throw new Exception("Switching repositories lost the original session");
 if (!bar.Children[0].Classes.Contains("active") || bar.Children[1].Classes.Contains("active"))
@@ -171,6 +191,16 @@ using (var client = cloneConnection.GetAwaiter().GetResult())
 // A tab can also be closed during a background transfer. Disposal must
 // stop Git before joining the worker.
 first.Git("remote", "add", "origin", $"git://{server.LocalEndpoint}/test");
+
+// A server that never answers must not hold up the refresh that asked it.
+first.Git("config", "branch.main.remote", "origin");
+first.Git("config", "branch.main.merge", "refs/heads/main");
+var asking = server.AcceptTcpClientAsync();
+original.Refresh();
+var pendingSync = original.FindControl<TextBlock>("syncStatus");
+Wait(() => asking.IsCompleted && original.IsEffectivelyEnabled && pendingSync.Text.EndsWith("Checking remote…"));
+using var question = asking.GetAwaiter().GetResult();
+
 string canceled = null;
 manager.repository.OperationCanceled += command => canceled = command;
 var pending = manager.dispatcher.RunAsync(() => manager.repository.Fetch());
@@ -185,6 +215,14 @@ if (deadline.IsCancellationRequested || !pending.IsCompletedSuccessfully || pend
 Wait(() => window.ActiveRepository == other && bar.Children.Count == 1 && other.IsEffectivelyEnabled);
 if (!bar.Children[0].Classes.Contains("active")) throw new Exception("Adjacent tab did not become active");
 if (original.repoManager.repository != null) throw new Exception("Closed repository was not disposed");
+// Closing also stops the unanswered background question instead of leaving Git running.
+question.ReceiveTimeout = 15000;
+try
+{
+	var received = new byte[256];
+	while (question.GetStream().Read(received) > 0) { }
+}
+catch (IOException ex) when (ex.InnerException is SocketException { SocketErrorCode: not SocketError.TimedOut }) { }
 window.Close();
 if (other.repoManager.repository != null) throw new Exception("The final repository did not close");
 Console.WriteLine("Desktop smoke passed: workspace, history, partial staging, session cleanup.");

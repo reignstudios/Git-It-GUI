@@ -17,7 +17,6 @@ namespace GitItGUI.Core
 		public bool isOpen {get; private set;}
 
 		public bool lfsEnabled {get; private set;}
-		public bool? isInSync {get; private set;}
 
 		public bool signatureIsLocal {get; private set;}
 		public string signatureName {get; private set;}
@@ -103,11 +102,13 @@ namespace GitItGUI.Core
 			// A background preview can still be waiting on an LFS smudge. Cover
 			// both an active transfer and one starting while the queue drains.
 			disposing = true;
+			StopRemoteCheck();
 			if (repository.CurrentOperation is { } operation) StopTransfer(operation);
 			// Drain operations before taking the lock they need.
 			dispatcher.Dispose();
 			lock (this)
 			{
+				StopRemoteCheck();
 				StopWatching();
 				isOpen = false;
 
@@ -165,6 +166,7 @@ namespace GitItGUI.Core
 				// unload repo
 				if (string.IsNullOrEmpty(repoPath))
 				{
+					StopRemoteCheck();
 					StopWatching();
 					repository.Close();
 					return true;
@@ -250,10 +252,7 @@ namespace GitItGUI.Core
 					return false;
 				}
 
-				// check sync
-				if (CanceledCommand == null && IsUpToDateWithRemote(out bool yes)) isInSync = yes;
-				else isInSync = null;
-
+				CheckRemote();
 				isOpen = true;
 			}
 
@@ -278,7 +277,11 @@ namespace GitItGUI.Core
 			{
 				if (!isOpen) throw new Exception("Repo not open!");
 
+				var before = headStatus;
 				bool result = RefreshChanges();
+				// A commit, checkout, fetch or pull made elsewhere (e.g. in a terminal) also
+				// moved branches. Re-read those and ask the server about the new commits.
+				if (result && headStatus != before) return Refresh();
 				if (!disableRepoRefreshedCallback && RepoRefreshedCallback != null) RepoRefreshedCallback(true);
 				return result;
 			}

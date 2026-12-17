@@ -243,37 +243,6 @@ namespace GitItGUI.Core
 			}
 		}
 
-		public bool IsUpToDateWithRemote(out bool yes)
-		{
-			lock (this)
-			{
-				if (activeBranch == null || activeBranch.isHeadDetached || activeBranch.isUnborn)
-				{
-					yes = false;
-					return false;
-				}
-
-				if (!activeBranch.isTracking)
-				{
-					yes = true;
-					return true;
-				}
-
-				try
-				{
-					if (!repository.IsUpToDateWithRemote(activeBranch.tracking.remoteState.name, activeBranch.tracking.name, out yes)) throw new Exception(repository.lastError);
-				}
-				catch (Exception e)
-				{
-					DebugLog.LogError("Failed to check upstream status: " + e.Message);
-					yes = false;
-					return false;
-				}
-			
-				return true;
-			}
-		}
-
 		public bool PruneRemoteBranches()
 		{
 			lock (this)

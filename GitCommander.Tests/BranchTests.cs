@@ -12,8 +12,9 @@ public class BranchTests
 
 	private static void AssertSync(Repository repo, BranchInfo upstream, bool expected)
 	{
-		Assert.True(repo.IsUpToDateWithRemote(upstream.remoteState.name, upstream.name, out bool actual), repo.lastError);
-		Assert.Equal(expected, actual);
+		Assert.True(repo.GetFileStates(out _, out var head, false), repo.lastError);
+		string tip = RemoteProbe.ReadTip(repo.repoPath, upstream.remoteState.name, upstream.name);
+		Assert.Equal(expected, tip == head.Commit);
 	}
 
 	[Fact]
@@ -181,6 +182,7 @@ public class BranchTests
 		Assert.Equal(name, active.tracking.name);
 		Assert.Equal("origin/" + name, active.tracking.fullname);
 		Assert.Equal("origin", active.tracking.remoteState.name);
+		Assert.Equal(local.Git("rev-parse", "HEAD"), active.tracking.objectId);
 		AssertSync(repo, active.tracking, true);
 
 		source.Git("commit", "--allow-empty", "-m", "remote moved");
@@ -192,17 +194,18 @@ public class BranchTests
 		source.Git("branch", "other/refs/heads/" + name, "main~1");
 		source.Git("branch", "-D", name);
 		AssertSync(repo, active.tracking, false);
+		Assert.Empty(RemoteProbe.ReadTip(local.Path, "origin", name));
 		Assert.True(repo.GetRemotePrunableBrancheNames(out var stale), repo.lastError);
 		Assert.Equal("origin/" + name, Assert.Single(stale));
 		local.Git("update-ref", "-d", "refs/remotes/origin/" + name);
 		var gone = Assert.Single(Branches(repo), b => b.isActive);
 		Assert.True(gone.isTracking);
 		Assert.Equal("origin/" + name, gone.tracking.fullname);
+		Assert.Null(gone.tracking.objectId);
 		AssertSync(repo, gone.tracking, false);
 
 		local.Git("remote", "set-url", "origin", Path.Combine(local.Path, "no such repository"));
-		Assert.False(repo.IsUpToDateWithRemote("origin", name, out bool synced));
-		Assert.False(synced);
-		Assert.NotEmpty(repo.lastError);
+		var error = Assert.Throws<IOException>(() => RemoteProbe.ReadTip(local.Path, "origin", name));
+		Assert.NotEmpty(error.Message);
 	}
 }

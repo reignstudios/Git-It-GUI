@@ -66,8 +66,9 @@ namespace GitItGUI.Core
 				}
 				// Clear before scanning so a concurrent notification survives for the next activation.
 				watcher?.Reset();
-				if (!repository.GetFileStates(out var states, AppManager.settings.showLFSTags)) throw new Exception(repository.lastError);
+				if (!repository.GetFileStates(out var states, out var head, AppManager.settings.showLFSTags)) throw new Exception(repository.lastError);
 				fileStates = states;
+				headStatus = head;
 				return true;
 			}
 			catch (Exception e)

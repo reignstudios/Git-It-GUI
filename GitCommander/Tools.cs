@@ -64,7 +64,7 @@ namespace GitCommander
 			// Don't offer forced cancellation of local index/working tree edits.
 			return args switch
 			{
-				["clone" or "fetch" or "push" or "pull" or "ls-remote", ..] => args[0],
+				["clone" or "fetch" or "push" or "pull", ..] => args[0],
 				["lfs", "smudge" or "fetch" or "pull" or "push" or "prune", ..] => "lfs " + args[1],
 				["remote", "prune", ..] => "remote prune",
 				["submodule", "update", ..] => "submodule update",

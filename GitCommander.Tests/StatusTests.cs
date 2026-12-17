@@ -38,6 +38,19 @@ public class StatusTests
 		Assert.Equal("manual (modified content)", files[2].filename);
 	}
 
+	[Fact]
+	public void BranchHeadersAreNotFilesAndUnknownOnesAreIgnored()
+	{
+		var files = Repository.ParseStatus("# branch.oid abc\0# branch.head topic/one\0# branch.upstream origin/topic/one\0" +
+			"# branch.ab +12 -3\0# stash 2\0? # branch.ab +9 -9\0", out var head);
+		Assert.Equal("# branch.ab +9 -9", Assert.Single(files).filename);
+		Assert.Equal(new HeadStatus("abc", "topic/one", "origin/topic/one", 12, 3), head);
+
+		Assert.Empty(Repository.ParseStatus("# branch.oid (initial)\0# branch.head (detached)\0", out head));
+		Assert.Equal(new HeadStatus(null, null, null, null, null), head);
+		Assert.Throws<FormatException>(() => Repository.ParseStatus("# branch.ab 1 2\0"));
+	}
+
 	[Theory]
 	[InlineData("2 R. N... 1 2 3 a b R100 target\0")]
 	[InlineData("1 .M truncated\0")]

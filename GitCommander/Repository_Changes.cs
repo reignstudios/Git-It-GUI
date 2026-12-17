@@ -135,19 +135,29 @@ namespace GitCommander
 		}
 	}
 
+	/// <summary>
+	/// Where HEAD is, from the same status call as the file list. Ahead and Behind
+	/// count commits against the local remote-tracking ref and are null without one.
+	/// </summary>
+	public sealed record HeadStatus(string Commit, string Branch, string Upstream, int? Ahead, int? Behind);
+
 	public partial class Repository
 	{
-		public bool GetFileStates(out FileState[] fileStates, bool getLFSState)
+		public bool GetFileStates(out FileState[] fileStates, bool getLFSState) =>
+			GetFileStates(out fileStates, out _, getLFSState);
+
+		public bool GetFileStates(out FileState[] fileStates, out HeadStatus head, bool getLFSState)
 		{
 			lock (this)
 			{
 				fileStates = null;
+				head = null;
 				// A read-only refresh must not rewrite the index and dirty the watcher again.
-				if (Execute(["--no-optional-locks", "status", "--porcelain=v2", "-z", "--untracked-files=all"], raw: true) != 0)
+				if (Execute(["--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"], raw: true) != 0)
 					return false;
 				try
 				{
-					var states = ParseStatus(lastResult);
+					var states = ParseStatus(lastResult, out head);
 					if (getLFSState && states.Length != 0)
 					{
 						// Ask Git to evaluate actual attributes, including overrides and nested rules.
@@ -201,14 +211,36 @@ namespace GitCommander
 			}
 		}
 
-		internal static FileState[] ParseStatus(string output)
+		internal static FileState[] ParseStatus(string output) => ParseStatus(output, out _);
+
+		internal static FileState[] ParseStatus(string output, out HeadStatus head)
 		{
 			var records = output.Split('\0');
 			if (records[^1].Length != 0) throw new FormatException("Truncated Git status output.");
 			var states = new Dictionary<string, FileState>(StringComparer.Ordinal);
+			head = new HeadStatus(null, null, null, null, null);
 			for (int i = 0; i < records.Length - 1; ++i)
 			{
 				var record = records[i];
+				if (record.StartsWith("# ", StringComparison.Ordinal))
+				{
+					// Headers precede the entries. Ignore kinds added by newer Git versions.
+					var header = record.Split(' ');
+					if (header.Length == 3 && header[1] == "branch.oid")
+						head = head with { Commit = header[2] == "(initial)" ? null : header[2] };
+					else if (header.Length == 3 && header[1] == "branch.head")
+						head = head with { Branch = header[2] == "(detached)" ? null : header[2] };
+					else if (header.Length == 3 && header[1] == "branch.upstream")
+						head = head with { Upstream = header[2] };
+					else if (header.Length == 4 && header[1] == "branch.ab")
+					{
+						if (!header[2].StartsWith('+') || !header[3].StartsWith('-') || !int.TryParse(header[2].AsSpan(1), out int ahead) ||
+							!int.TryParse(header[3].AsSpan(1), out int behind))
+							throw new FormatException("Invalid Git branch status.");
+						head = head with { Ahead = ahead, Behind = behind };
+					}
+					continue;
+				}
 				if (record.Length < 3 || record[1] != ' ') throw new FormatException("Malformed Git status record.");
 				// Split only the fixed fields. A path can start with spaces or contain newlines.
 				int count = record[0] switch

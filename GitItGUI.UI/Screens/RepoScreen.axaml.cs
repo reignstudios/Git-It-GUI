@@ -51,6 +51,11 @@ namespace GitItGUI.UI.Screens
 						$"Stopped git {name}. Changes already made locally or on the remote are not rolled back.");
 			});
 			repoManager.RepoRefreshedCallback += repoManager_RefreshedCallback;
+			// The server answers after the refresh that asked has already been shown.
+			repoManager.RemoteStatusChanged += () => Dispatcher.UIThread.Post(() =>
+			{
+				if (opened && !disposed && repoManager.isOpen) CheckSync();
+			});
 			changesTab.Init(this);
 			branchesTab.Init(this);
 			settingsTab.Init(this);
@@ -107,14 +112,9 @@ namespace GitItGUI.UI.Screens
 		{
 			repoTitleTextBlock.Text = Path.GetFileName(repoManager.repository.repoPath);
 			branchName.Text = repoManager.activeBranch?.fullname ?? "No branch";
-			bool changed = repoManager.ChangesExist();
-			syncStatus.Text = changed ? "Local changes" : repoManager.isInSync switch
-			{
-				true => "Up to date",
-				false => "Out of sync",
-				null => "Sync status unavailable"
-			};
-			statusDot.Classes.Set("synced", !changed && repoManager.isInSync == true);
+			syncStatus.Text = SyncStatus.Describe(repoManager.ChangesExist(), repoManager.activeBranch,
+				repoManager.head, repoManager.remoteCheck, out bool synced);
+			statusDot.Classes.Set("synced", synced);
 		}
 
 		private void repoManager_RefreshedCallback(bool isQuickRefresh)
@@ -170,6 +170,8 @@ namespace GitItGUI.UI.Screens
 		public void QuickRefresh() => Refresh(true);
 		internal void RefreshIfDirty()
 		{
+			// Someone else may have pushed while the window was in the background.
+			repoManager.CheckRemoteIfStale(TimeSpan.FromMinutes(3));
 			if (!changesTab.Comparing && AppManager.settings.autoRefreshChanges && repoManager.HasPendingFileChanges)
 				QuickRefresh();
 		}
