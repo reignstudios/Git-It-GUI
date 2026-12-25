@@ -218,11 +218,11 @@
                              Margin="10,0" PlaceholderText="Describe your changes" AutomationProperties.Name="Commit message"
                              ScrollViewer.VerticalScrollBarVisibility="Auto"/>
                     <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="6" Margin="10,0,10,10">
-                        <Button x:Name="syncButton" Classes="action accent" MinWidth="76" Content="Sync" ToolTip.Tip="Sync changes with server" Click="syncButton_Click"/>
-                        <Button x:Name="commitAndPushButton" Grid.Column="1" Classes="action" Content="Commit &amp; Push" ToolTip.Tip="Commit and push changes to server" Click="commitAndPushButton_Click"/>
-                        <Button x:Name="commitButton" Grid.Column="3" Classes="action" Content="Commit" ToolTip.Tip="Commit changes to local repository" Click="commitButton_Click"/>
-                        <Button x:Name="pullButton" Grid.Column="4" Classes="action" Content="Pull" ToolTip.Tip="Pull changes from remote server" Click="pullButton_Click"/>
-                        <Button x:Name="pushButton" Grid.Column="5" Classes="action" Content="Push" ToolTip.Tip="Push changes to remote server" Click="pushButton_Click"/>
+                        <Button x:Name="syncButton" Classes="action accent" MinWidth="76" Content="Sync" Click="syncButton_Click"/>
+                        <Button x:Name="commitAndPushButton" Grid.Column="1" Classes="action" Content="Commit &amp; Push" Click="commitAndPushButton_Click"/>
+                        <Button x:Name="commitButton" Grid.Column="3" Classes="action" Content="Commit" Click="commitButton_Click"/>
+                        <Button x:Name="pullButton" Grid.Column="4" Classes="action" Content="Pull" Click="pullButton_Click"/>
+                        <Button x:Name="pushButton" Grid.Column="5" Classes="action" Content="Push" Click="pushButton_Click"/>
                     </Grid>
                 </Grid>
             </Border>
