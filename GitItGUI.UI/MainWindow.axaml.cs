@@ -193,9 +193,9 @@ public partial class MainWindow : Window
 	});
 
 	public void ShowNameEntryOverlay(string currentName, bool showRemotesOption,
-		NameEntryOverlay.DoneCallbackMethod doneCallback) => OnUI(() =>
+		NameEntryOverlay.DoneCallbackMethod doneCallback, string title = "Enter Name", string description = null) => OnUI(() =>
 	{
-		nameEntryOverlay.Setup(currentName, showRemotesOption, doneCallback);
+		nameEntryOverlay.Setup(currentName, showRemotesOption, doneCallback, title, description);
 		nameEntryOverlay.IsVisible = true;
 	});
 }

@@ -15,9 +15,13 @@ namespace GitItGUI.UI.Overlays
 			InitializeComponent();
 		}
 
-		public void Setup(string currentName, bool showRemotesOption, DoneCallbackMethod doneCallback)
+		public void Setup(string currentName, bool showRemotesOption, DoneCallbackMethod doneCallback, string title, string description)
 		{
 			this.doneCallback = doneCallback;
+			titleLabel.Text = title;
+			Avalonia.Automation.AutomationProperties.SetName(nameTextBox, title);
+			descriptionLabel.Text = description;
+			descriptionLabel.IsVisible = !string.IsNullOrEmpty(description);
 			nameTextBox.Text = currentName;
 			remotePanel.IsVisible = showRemotesOption;
 			remoteComboBox.Items.Clear();

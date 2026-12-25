@@ -34,6 +34,16 @@ namespace GitCommander
 			}
 		}
 
+		public bool SetRemoteURL(string remote, string url)
+		{
+			lock (this)
+			{
+				if (!Git("remote", "set-url", "--", remote, url)) return false;
+				if (remote == "origin") repoURL = url;
+				return true;
+			}
+		}
+
 		public bool GetRemoteStates(out RemoteState[] remoteStates)
 		{
 			lock (this)

@@ -4,6 +4,7 @@ using Avalonia.Threading;
 using GitCommander;
 using GitItGUI.Core;
 using GitItGUI.UI.Overlays;
+using System;
 
 namespace GitItGUI.UI.Screens.RepoTabs
 {
@@ -23,6 +24,10 @@ namespace GitItGUI.UI.Screens.RepoTabs
 			
 			// update active branch
 			branchNameTextBox.Text = repoManager.activeBranch.fullname;
+			editNameButton.IsEnabled = renameMenuItem.IsEnabled = !repoManager.activeBranch.isHeadDetached;
+			editTrackingButton.IsEnabled = copyTrackingMenuItem.IsEnabled = editNameButton.IsEnabled && !repoManager.activeBranch.isUnborn;
+			var remote = repoManager.activeBranch.tracking?.remoteState;
+			editRemoteURLButton.IsEnabled = remote?.url != null && remote.name != ".";
 			fetchMenuItem.IsEnabled = repoManager.activeBranch.isTracking || repoManager.activeBranch.isRemote;
 			if (repoManager.activeBranch.isTracking)
 			{
@@ -89,16 +94,41 @@ namespace GitItGUI.UI.Screens.RepoTabs
 
 		private void renameMenuItem_Click(object sender, RoutedEventArgs e)
 		{
-			MainWindow.singleton.ShowNameEntryOverlay(owner.repoManager.activeBranch.name, false, delegate(string name, string remoteName, bool succeeded)
+			EditField("Rename branch", branchNameTextBox.Text, null, owner.repoManager.RenameActiveBranch, "Failed to rename branch");
+		}
+
+		private void editTrackingButton_Click(object sender, RoutedEventArgs e)
+		{
+			EditField("Edit tracked remote branch", trackedRemoteBranchTextBox.Text,
+				"Enter a fetched remote branch, for example origin/main.", owner.repoManager.SetTracking, "Failed to update tracking");
+		}
+
+		private void editRemoteURLButton_Click(object sender, RoutedEventArgs e)
+		{
+			var remote = owner.repoManager.activeBranch.tracking.remoteState;
+			EditField("Edit remote URL", remote.url, $"This changes the URL for all branches using '{remote.name}' in this repository.",
+				url => owner.repoManager.SetRemoteURL(remote.name, url), "Failed to update remote URL");
+		}
+
+		private void EditField(string title, string current, string description, Func<string, bool> save, string error)
+		{
+			MainWindow.singleton.ShowNameEntryOverlay(current, false, (value, _, succeeded) =>
 			{
 				if (!succeeded) return;
+				value = value?.Trim();
+				if (value == current) return;
+				if (string.IsNullOrEmpty(value))
+				{
+					MainWindow.singleton.ShowMessageOverlay(title, "Please enter a value.");
+					return;
+				}
 				MainWindow.singleton.ShowProcessingOverlay();
 				owner.repoManager.dispatcher.InvokeAsync(delegate()
 				{
-					if (!owner.repoManager.RenameActiveBranch(name)) owner.ShowError("Failed to rename branch");
+					if (!save(value)) owner.ShowError(error);
 					MainWindow.singleton.HideProcessingOverlay();
 				});
-			});
+			}, title, description);
 		}
 
 		private void newBranchMenuItem_Click(object sender, RoutedEventArgs e)
@@ -125,19 +155,24 @@ namespace GitItGUI.UI.Screens.RepoTabs
 			}
 
 			var branch = ((BranchState)((ListBoxItem)nonActiveBranchesListBox.SelectedItem).Tag);
-			if (!branch.isRemote)
+			if (!branch.isRemote || branch.remoteState == null)
 			{
 				MainWindow.singleton.ShowMessageOverlay("Alert", "You must select a non-active 'REMOTE' branch");
 				return;
 			}
 
-			MainWindow.singleton.ShowMessageOverlay("Copy Tracking", string.Format("Are you sure you want to copy tracking from branch '{1}' into '{0}'", owner.repoManager.activeBranch.fullname, branch.fullname), MessageOverlayTypes.YesNo, delegate(MessageOverlayResults result)
+			string localName = owner.repoManager.activeBranch.name;
+			MainWindow.singleton.ShowMessageOverlay("Copy Tracking",
+				$"Copy tracking from '{branch.fullname}' to '{localName}'?\nClear the checkbox to track '{branch.fullname}' directly.",
+				$"Use local branch name (track '{branch.remoteState.name}/{localName}')",
+				MessageOverlayTypes.OkCancel, delegate(MessageOverlayResults result)
 			{
 				if (result != MessageOverlayResults.Ok) return;
+				bool useLocalName = MessageOverlay.optionChecked;
 				MainWindow.singleton.ShowProcessingOverlay();
 				owner.repoManager.dispatcher.InvokeAsync(delegate()
 				{
-					if (!owner.repoManager.CopyTracking(branch)) owner.ShowError("Failed to copy tracking");
+					if (!owner.repoManager.CopyTracking(branch, useLocalName)) owner.ShowError("Failed to copy tracking");
 					MainWindow.singleton.HideProcessingOverlay();
 				});
 			});

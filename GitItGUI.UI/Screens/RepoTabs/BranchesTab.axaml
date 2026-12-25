@@ -27,11 +27,20 @@
 				<ScrollViewer Grid.Row="1" Margin="14">
 					<StackPanel Spacing="8">
 						<TextBlock Text="Name"/>
-						<TextBox x:Name="branchNameTextBox" IsReadOnly="True"/>
+						<Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+							<TextBox x:Name="branchNameTextBox" IsReadOnly="True"/>
+							<Button Grid.Column="1" x:Name="editNameButton" Content="Edit" AutomationProperties.Name="Edit branch name" Click="renameMenuItem_Click"/>
+						</Grid>
 						<TextBlock Text="Tracked remote branch"/>
-						<TextBox x:Name="trackedRemoteBranchTextBox" IsReadOnly="True"/>
+						<Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+							<TextBox x:Name="trackedRemoteBranchTextBox" IsReadOnly="True"/>
+							<Button Grid.Column="1" x:Name="editTrackingButton" Content="Edit" AutomationProperties.Name="Edit tracked remote branch" Click="editTrackingButton_Click"/>
+						</Grid>
 						<TextBlock Text="Remote URL"/>
-						<TextBox x:Name="remoteURLTextBox" IsReadOnly="True"/>
+						<Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+							<TextBox x:Name="remoteURLTextBox" IsReadOnly="True"/>
+							<Button Grid.Column="1" x:Name="editRemoteURLButton" Content="Edit" AutomationProperties.Name="Edit remote URL" Click="editRemoteURLButton_Click"/>
+						</Grid>
 					</StackPanel>
 				</ScrollViewer>
 			</Grid>

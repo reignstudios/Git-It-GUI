@@ -79,6 +79,35 @@ namespace GitCommander
 			}
 		}
 
+		// A same-name upstream may not exist until the first push. Git's
+		// --set-upstream-to requires a fetched ref, so configure the source directly.
+		public bool TrackMatchingBranch(string remote, string localBranch)
+		{
+			lock (this)
+			{
+				if (!Git("branch", "--show-current")) return false;
+				if (string.IsNullOrEmpty(lastResult) || lastResult != localBranch)
+				{
+					lastError = "The current branch changed. Refresh and try again.";
+					return false;
+				}
+				if (!GetRemoteURL(remote, out _)) return false;
+				string key = $"branch.{localBranch}.remote";
+				if (!GetSetting(SignatureLocations.Local, key, out var previous)) return false;
+				if (previous != remote && !Git("config", "--local", key, remote)) return false;
+				if (Git("config", "--local", $"branch.{localBranch}.merge", LocalRefPrefix + localBranch)) return true;
+
+				string error = lastError;
+				if (previous != remote)
+				{
+					if (string.IsNullOrEmpty(previous)) Git("config", "--local", "--unset", key);
+					else Git("config", "--local", key, previous);
+				}
+				lastError = error;
+				return false;
+			}
+		}
+
 		public bool RemoveActiveBranchTracking()
 		{
 			lock (this)

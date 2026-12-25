@@ -18,6 +18,43 @@ public class BranchTests
 	}
 
 	[Fact]
+	public void MatchingTrackingWorksBeforeFirstPushAndCanSwitchToTheSelectedBranch()
+	{
+		using var test = new TestRepo();
+		test.Git("commit", "--allow-empty", "-m", "initial");
+		test.Git("remote", "add", "team/work", test.Path);
+		test.Git("update-ref", "refs/remotes/team/work/main", "HEAD");
+		test.Git("checkout", "-b", "feature/nested");
+		var repo = test.Open();
+		Assert.True(repo.TrackMatchingBranch("team/work", "feature/nested"), repo.lastError);
+		var active = Assert.Single(Branches(repo), b => b.isActive);
+		Assert.Equal("feature/nested", active.name);
+		Assert.Equal("team/work/feature/nested", active.tracking.fullname);
+		Assert.Null(active.tracking.objectId);
+
+		Assert.True(repo.SetActiveBranchTracking("refs/remotes/team/work/main"), repo.lastError);
+		Assert.False(repo.TrackMatchingBranch("missing", "feature/nested"));
+		active = Assert.Single(Branches(repo), b => b.isActive);
+		Assert.Equal("feature/nested", active.name);
+		Assert.Equal("team/work/main", active.tracking.fullname);
+	}
+
+	[Fact]
+	public void EditingTrackingRemoteURLPreservesSeparatePushURL()
+	{
+		using var test = new TestRepo();
+		test.Git("commit", "--allow-empty", "-m", "initial");
+		test.Git("remote", "add", "origin", test.Path);
+		test.Git("remote", "set-url", "--push", "origin", "push-path");
+		var repo = test.Open();
+		Assert.True(repo.TrackMatchingBranch("origin", "main"), repo.lastError);
+		Assert.True(repo.SetRemoteURL("origin", "new path"), repo.lastError);
+		Assert.Equal("new path", repo.repoURL);
+		Assert.Equal("new path", Assert.Single(Branches(repo), b => b.isActive).tracking.remoteState.url);
+		Assert.Equal("push-path", test.Git("remote", "get-url", "--push", "origin"));
+	}
+
+	[Fact]
 	public void UnbornAndDetachedHeadsRemainLocalEvenWithOtherRefs()
 	{
 		using var test = new TestRepo();

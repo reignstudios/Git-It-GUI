@@ -201,18 +201,30 @@ namespace GitItGUI.Core
 			}
 		}
 		
-		public bool CopyTracking(BranchState srcRemoteBranch)
+		public bool CopyTracking(BranchState srcRemoteBranch, bool useLocalName = true)
+		{
+			if (!useLocalName) return SetTracking(srcRemoteBranch.fullname);
+			return UpdateBranchSettings(() => repository.TrackMatchingBranch(srcRemoteBranch.remoteState.name, activeBranch.name));
+		}
+
+		public bool SetTracking(string remoteBranch) =>
+			UpdateBranchSettings(() => repository.SetActiveBranchTracking("refs/remotes/" + remoteBranch));
+
+		public bool SetRemoteURL(string remote, string url) =>
+			UpdateBranchSettings(() => repository.SetRemoteURL(remote, url));
+
+		private bool UpdateBranchSettings(Func<bool> update)
 		{
 			lock (this)
 			{
 				bool success = true;
 				try
 				{
-					if (!repository.SetActiveBranchTracking(BranchReference(srcRemoteBranch))) throw new Exception(repository.lastError);
+					if (!update()) throw new Exception(repository.lastError);
 				}
 				catch (Exception e)
 				{
-					LogError("Add/Update tracking Branch Error: " + e.Message);
+					LogError("Update branch settings failed: " + e.Message);
 					success = false;
 				}
 
